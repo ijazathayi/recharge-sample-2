@@ -54,6 +54,31 @@ const Ctx = createContext<AppCtx | null>(null)
 const emptyUser: User = { id: '', name: '', phone: '', email: '', isAdmin: false, memberSince: '' }
 const emptyWallet: Wallet = { balance: 0, txns: [] }
 
+/** The cashback rule the confirm screen promises: ₹10 off any payment of ₹299+. */
+export const cashbackFor = (amount: number) => (amount >= 299 ? 10 : 0)
+
+// The in-progress recharge survives a refresh or a trip to the wallet tab,
+// so an under-funded payment never loses the number and plan already chosen.
+const DRAFT_KEY = 'rc-draft'
+
+const readDraft = (): Draft | null => {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY)
+    return raw ? (JSON.parse(raw) as Draft) : null
+  } catch {
+    return null
+  }
+}
+
+const saveDraft = (draft: Draft | null) => {
+  try {
+    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+    else sessionStorage.removeItem(DRAFT_KEY)
+  } catch {
+    /* storage may be blocked */
+  }
+}
+
 const readTheme = (): 'light' | 'dark' => {
   try {
     const stored = localStorage.getItem('rc-theme')
@@ -72,7 +97,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [wallet, setWallet] = useState<Wallet>(emptyWallet)
   const [txns, setTxns] = useState<Txn[]>(seedTxns)
   const [saved, setSaved] = useState<SavedRecharge[]>([])
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(readDraft)
   const [lastTxn, setLastTxn] = useState<Txn | null>(null)
 
   useEffect(() => {
@@ -127,6 +152,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setWallet(data.wallet)
     setSignedIn(true)
     setDraft(null)
+    saveDraft(null)
     setLastTxn(null)
   }, [])
 
@@ -160,6 +186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setWallet(emptyWallet)
     setSaved([])
     setDraft(null)
+    saveDraft(null)
     setLastTxn(null)
   }, [])
 
@@ -180,6 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // A new draft begins a new payment attempt: drop the previous receipt so the
     // processing screen can never navigate to an older transaction's result.
     setDraft(d)
+    saveDraft(d)
     setLastTxn(null)
   }, [])
 
@@ -202,7 +230,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // spend money the account does not have — it answers 402 instead.
       // Cashback is a discount on this payment, not a later wallet credit, so
       // the debit is the plan amount minus the cashback promised on confirm.
-      const cashback = draft.cashback ?? 0
+      const cashback = draft.cashback ?? cashbackFor(draft.amount)
       const payable = Math.max(0, draft.amount - cashback)
 
       if (status !== 'FAILED') {
@@ -253,6 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       setLastTxn(txn)
       setDraft(null)
+      saveDraft(null)
     },
     [draft, user.name, refreshWallet],
   )

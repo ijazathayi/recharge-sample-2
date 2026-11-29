@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { Body, Button, Field, Pill, Section, TopBar } from '../components/ui'
 import { circles, inr, operators, plans, type TxnStatus } from '../data/mock'
-import { useApp } from '../lib/state'
+import { cashbackFor, useApp } from '../lib/state'
 
 /* ------------------------------------------------------------------ */
 /*  Operator detection (mock)                                          */
@@ -359,7 +359,7 @@ export function Confirm() {
   }
 
   // Real discount: ₹10 off any payment of ₹299+, taken off the wallet debit.
-  const cashback = draft.amount >= 299 ? 10 : 0
+  const cashback = cashbackFor(draft.amount)
   const total = draft.amount - cashback
   const shortfall = Math.max(0, total - wallet.balance)
   const funded = shortfall === 0
@@ -454,11 +454,6 @@ export function Confirm() {
             </span>
           </div>
 
-          {!funded && (
-            <div className="mt14">
-              <Button onClick={addMoney}>Add {inr(shortfall)} to wallet</Button>
-            </div>
-          )}
         </div>
       </Body>
 

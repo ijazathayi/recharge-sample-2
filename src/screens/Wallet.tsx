@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Loader2, ShieldCheck, Smartphone, Wallet as WalletIcon } from 'lucide-react'
 import { Body, Button, Section, TopBar } from '../components/ui'
 import { inr } from '../data/mock'
-import { useApp } from '../lib/state'
+import { cashbackFor, useApp } from '../lib/state'
 
 const quick = [100, 200, 500, 1000]
 
@@ -25,7 +25,9 @@ export function WalletScreen() {
   // Arriving from an under-funded recharge: say what the money is for and
   // offer a way straight back to the payment once the balance covers it.
   const pending = draft && draft.amount > 0 ? draft : null
-  const shortfall = pending ? Math.max(0, pending.amount - wallet.balance) : 0
+  // Quote what the payment actually costs, i.e. after cashback, not the plan price.
+  const payable = pending ? Math.max(0, pending.amount - cashbackFor(pending.amount)) : 0
+  const shortfall = pending ? Math.max(0, payable - wallet.balance) : 0
   // Offer the exact amount the pending payment still needs as a one-tap chip.
   const chips =
     pending && shortfall > 0 && !quick.includes(Math.ceil(shortfall))
@@ -77,8 +79,8 @@ export function WalletScreen() {
               </div>
               <div className="tiny muted" style={{ marginTop: 3, lineHeight: 1.5 }}>
                 {shortfall > 0
-                  ? `Add ${inr(shortfall)} and your ${inr(pending.amount)} payment can go through.`
-                  : `Your balance now covers this ${inr(pending.amount)} payment.`}
+                  ? `Add ${inr(shortfall)} to cover this ${inr(payable)} payment.`
+                  : `Your balance now covers this ${inr(payable)} payment.`}
               </div>
             </div>
           </div>
