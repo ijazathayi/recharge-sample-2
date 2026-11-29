@@ -70,7 +70,7 @@ const slides = [
   {
     icon: ShieldCheck,
     title: 'Payments you\ncan trust',
-    text: 'UPI, cards and netbanking with server-verified payment status and refund tracking.',
+    text: 'Top up your wallet once, then pay for every recharge and bill from that balance.',
     tint: 'linear-gradient(140deg,#e11d48,#f97316)',
   },
 ]

@@ -51,12 +51,15 @@ export function Profile() {
       sub: `${saved.length} in your account`,
       action: () => nav('/saved'),
     },
-    { icon: CreditCard, label: 'Payment methods', sub: 'Wallet + UPI placeholders', action: () => nav('/wallet') },
+    { icon: CreditCard, label: 'Payment methods', sub: 'Recharge wallet balance', action: () => nav('/wallet') },
     { icon: CreditCard, label: 'Saved numbers', sub: '3 connections', action: () => nav('/recharge') },
     { icon: Share2, label: 'Refer & earn', sub: 'Get ₹75 per friend', action: () => nav('/offers') },
     { icon: Bell, label: 'Notifications', sub: 'Alert preferences', action: () => undefined },
     { icon: HelpCircle, label: 'Help & support', sub: 'FAQs, chat and callbacks', action: () => nav('/support') },
-    { icon: LayoutDashboard, label: 'Admin console', sub: 'Business dashboard demo', action: () => nav('/admin') },
+    // Operator-only row; the server decides who is an admin.
+    ...(user.isAdmin
+      ? [{ icon: LayoutDashboard, label: 'Admin console', sub: 'Business dashboard', action: () => nav('/admin') }]
+      : []),
   ]
 
   return (
@@ -95,7 +98,7 @@ export function Profile() {
           </div>
 
           <div className="row mt14" style={{ gap: 8 }}>
-            <span className="pill success">Number verified</span>
+            <span className="pill success">Mobile + password</span>
             <span className="pill">Member since {user.memberSince || 'today'}</span>
           </div>
         </div>
@@ -211,6 +214,7 @@ const faqs = [
 
 export function Support() {
   const nav = useNavigate()
+  const { user } = useApp()
   const [open, setOpen] = useState(0)
 
   const channels = [
@@ -312,11 +316,13 @@ export function Support() {
           </button>
         </div>
 
-        <div className="center mt14">
-          <button className="link-btn" onClick={() => nav('/admin')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <UserRound size={13} /> View admin console
-          </button>
-        </div>
+        {user.isAdmin && (
+          <div className="center mt14">
+            <button className="link-btn" onClick={() => nav('/admin')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              <UserRound size={13} /> View admin console
+            </button>
+          </div>
+        )}
       </Body>
     </div>
   )

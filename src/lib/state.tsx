@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { seedTxns, type Txn, type TxnStatus } from '../data/mock'
-import { api, formatPhone, type SavedRecharge, type User, type Wallet } from './api'
+import { ApiError, api, formatPhone, type SavedRecharge, type User, type Wallet } from './api'
 
 export type { SavedRecharge, User, Wallet, WalletTxn } from './api'
 
@@ -45,13 +45,13 @@ type AppCtx = {
   draft: Draft | null
   lastTxn: Txn | null
   startDraft: (d: Draft) => void
-  completeDraft: (status: TxnStatus) => void
+  completeDraft: (status: TxnStatus) => Promise<void>
   clearLastTxn: () => void
 }
 
 const Ctx = createContext<AppCtx | null>(null)
 
-const emptyUser: User = { id: '', name: '', phone: '', email: '', memberSince: '' }
+const emptyUser: User = { id: '', name: '', phone: '', email: '', isAdmin: false, memberSince: '' }
 const emptyWallet: Wallet = { balance: 0, txns: [] }
 
 const readTheme = (): 'light' | 'dark' => {
@@ -184,26 +184,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const completeDraft = useCallback(
-    (status: TxnStatus) => {
+    async (status: TxnStatus) => {
       if (!draft) return
+
+      const id = 'RC' + Math.random().toString(36).slice(2, 8).toUpperCase()
+      let finalStatus = status
+      let insufficient = false
+      let note =
+        status === 'FAILED'
+          ? 'Operator declined the request. Nothing was debited from your wallet.'
+          : status === 'PENDING'
+            ? `Captured from your wallet balance. Awaiting operator confirmation.`
+            : undefined
+
+      // Recharges are funded only by topped-up wallet cash. The server debits
+      // with a conditional UPDATE, so a stale balance in the browser can never
+      // spend money the account does not have — it answers 402 instead.
+      // Cashback is a discount on this payment, not a later wallet credit, so
+      // the debit is the plan amount minus the cashback promised on confirm.
+      const cashback = draft.cashback ?? 0
+      const payable = Math.max(0, draft.amount - cashback)
+
+      if (status !== 'FAILED') {
+        try {
+          const paid = await api.wallet.pay(payable, id, `${draft.service} · ${draft.number}`)
+          setWallet(paid.wallet)
+        } catch (err) {
+          finalStatus = 'FAILED'
+          insufficient = err instanceof ApiError && err.status === 402
+          note = insufficient
+            ? 'Not enough wallet balance for this recharge. Add money and try again — nothing was debited.'
+            : 'The wallet payment could not be completed. Nothing was debited.'
+          void refreshWallet()
+        }
+      }
+
       const txn: Txn = {
-        id: 'RC' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+        id,
         providerId: 'PRV-' + Math.floor(1000000 + Math.random() * 8999999),
         service: draft.service,
         operator: draft.operator,
         color: draft.color,
         number: draft.number,
         amount: draft.amount,
-        commission: status === 'SUCCESS' ? draft.commission : 0,
-        status,
-        method: draft.method,
+        commission: finalStatus === 'SUCCESS' ? draft.commission : 0,
+        status: finalStatus,
+        method: 'Recharge Wallet',
         at: 'Just now',
-        note:
-          status === 'FAILED'
-            ? 'Operator declined the request. Refund initiated to the source account.'
-            : status === 'PENDING'
-              ? 'Payment captured. Awaiting operator confirmation.'
-              : undefined,
+        note,
+        reason: insufficient ? 'insufficient' : undefined,
+        cashback: finalStatus === 'FAILED' ? 0 : cashback,
       }
 
       const record: SavedRecharge = {
@@ -213,7 +243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         operator: txn.operator,
         plan: draft.planLabel,
         amount: txn.amount,
-        status,
+        status: finalStatus,
         at: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
       }
 
@@ -221,19 +251,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSaved((prev) => [record, ...prev].slice(0, 50))
       void api.saved.add(record).catch(() => undefined)
 
-      // Wallet payments debit the ledger; a failed recharge never debits, so
-      // there is nothing to refund.
-      if (draft.method.startsWith('Wallet') && status !== 'FAILED') {
-        void api.wallet
-          .pay(txn.amount, txn.id, `${txn.service} · ${txn.number}`)
-          .then((data) => setWallet(data.wallet))
-          .catch(() => undefined)
-      }
-
       setLastTxn(txn)
       setDraft(null)
     },
-    [draft, user.name],
+    [draft, user.name, refreshWallet],
   )
 
   const clearLastTxn = useCallback(() => setLastTxn(null), [])

@@ -59,7 +59,7 @@ export function Bills() {
       amount: bill.amount,
       commission: +((bill.amount * 0.006).toFixed(2)),
       planLabel: `Bill payment · due ${bill.due}`,
-      method: 'UPI · GPay',
+      method: 'Recharge Wallet',
     })
     nav('/confirm')
   }

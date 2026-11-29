@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, BadgeCheck, TrendingUp, Users, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, BadgeCheck, Lock, TrendingUp, Users, Zap } from 'lucide-react'
 import { Pill } from '../components/ui'
 import { adminOperatorRows, adminStats, compact, inr, revenueSeries } from '../data/mock'
 import { useApp } from '../lib/state'
@@ -12,8 +12,69 @@ const kpis = [
   { label: 'Net revenue', value: compact(adminStats.netRevenue), sub: 'After gateway & refunds', icon: ArrowUpRight },
 ]
 
+/**
+ * Route guard for /admin. `isAdmin` comes from the server (ADMIN_PHONES), so a
+ * normal account can never flip a local flag and walk in.
+ */
+export function AdminGate() {
+  const { user, signedIn, ready } = useApp()
+
+  if (!ready) {
+    return (
+      <div className="admin">
+        <div className="admin-wrap">
+          <div className="stat center" style={{ padding: 30 }}>
+            <span className="small muted">Checking your session…</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!signedIn || !user.isAdmin) {
+    return (
+      <div className="admin">
+        <div className="admin-wrap">
+          <div className="stat" style={{ padding: 32, display: 'grid', gap: 12, justifyItems: 'center', textAlign: 'center' }}>
+            <span
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: 15,
+                background: 'var(--brand-soft)',
+                color: 'var(--brand)',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              <Lock size={21} />
+            </span>
+            <div className="h2">Admins only</div>
+            <p className="small muted" style={{ maxWidth: 400, lineHeight: 1.6 }}>
+              This console belongs to the operator account. Sign in with the admin mobile number and password to open it.
+            </p>
+            <div className="row" style={{ gap: 10 }}>
+              {signedIn ? (
+                <Link className="btn btn-ghost" to="/home">
+                  <ArrowLeft size={15} /> Back to app
+                </Link>
+              ) : (
+                <Link className="btn" to="/login">
+                  Sign in
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return <Admin />
+}
+
 export function Admin() {
-  const { theme, toggleTheme, txns } = useApp()
+  const { user, theme, toggleTheme, txns } = useApp()
   const max = Math.max(...revenueSeries.map((r) => r.value))
 
   return (
@@ -26,6 +87,9 @@ export function Admin() {
             </div>
             <span className="pill" style={{ height: 24 }}>Admin console</span>
             <span className="pill success" style={{ height: 24 }}>Prototype data</span>
+            <span className="pill" style={{ height: 24 }}>
+              {user.name || 'Operator'} · {user.phone}
+            </span>
           </div>
           <div className="row" style={{ gap: 10 }}>
             <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle theme">

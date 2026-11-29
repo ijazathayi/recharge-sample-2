@@ -33,6 +33,21 @@ export function getSql() {
 
 export const normalizePhone = (phone) => String(phone || '').replace(/\D/g, '').slice(-10)
 export const isIndianMobile = (phone) => /^[6-9]\d{9}$/.test(phone)
+
+/**
+ * Mobile numbers allowed into the admin console, from ADMIN_PHONES (comma
+ * separated). Only the server decides this, so the browser cannot grant itself
+ * admin access. Unset means no account is an admin.
+ */
+export function isAdminPhone(phone) {
+  const number = normalizePhone(phone)
+  if (!number) return false
+  return String(process.env.ADMIN_PHONES || process.env.ADMIN_PHONE || '')
+    .split(',')
+    .map((value) => normalizePhone(value))
+    .filter(Boolean)
+    .includes(number)
+}
 export const sha256 = (value) => createHash('sha256').update(String(value)).digest('hex')
 export const newToken = () => randomBytes(32).toString('base64url')
 
@@ -166,6 +181,7 @@ export function publicUser(row) {
     phone: row.phone,
     name: row.name || 'Recharge user',
     email: row.email || '',
+    isAdmin: isAdminPhone(row.phone),
     memberSince: new Date(row.created_at).toLocaleDateString('en-IN', {
       month: 'short',
       year: 'numeric',

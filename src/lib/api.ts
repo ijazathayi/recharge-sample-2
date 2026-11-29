@@ -3,6 +3,8 @@ export type User = {
   name: string
   phone: string
   email: string
+  /** Decided by the server from ADMIN_PHONES; never trusted from the browser. */
+  isAdmin: boolean
   memberSince: string
 }
 

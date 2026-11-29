@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronLeft, Home, ReceiptText, Gift, User, Signal, Wifi, BatteryFull } from 'lucide-react'
+import { ChevronLeft, Home, ReceiptText, Gift, User } from 'lucide-react'
 import { Outlet, useLocation, useNavigate, NavLink } from 'react-router-dom'
 
 /* ---------------- primitives ---------------- */
@@ -89,19 +89,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   )
 }
 
-export function StatusBar({ dark }: { dark: boolean }) {
-  return (
-    <div className={`statusbar ${dark ? 'on-dark' : ''}`}>
-      <span>9:41</span>
-      <span className="sb-right">
-        <Signal size={13} strokeWidth={2.6} />
-        <Wifi size={13} strokeWidth={2.6} />
-        <BatteryFull size={16} strokeWidth={2.2} />
-      </span>
-    </div>
-  )
-}
-
 /* ---------------- bottom navigation ---------------- */
 
 const tabs = [
@@ -134,7 +121,6 @@ export function BottomNav() {
 export function PhoneLayout() {
   const { pathname } = useLocation()
   const isTab = tabs.some((t) => t.to === pathname)
-  const dark = pathname === '/'
   return (
     <div className="app-shell">
       <aside className="shell-aside">
@@ -150,12 +136,11 @@ export function PhoneLayout() {
           <li>Operator &amp; circle detection</li>
           <li>Plans · payment · receipt</li>
           <li>Bill payments · offers · support</li>
-          <li>Admin console at /admin</li>
+          <li>Admin console at /admin (operator account only)</li>
         </ul>
       </aside>
 
       <div className="device">
-        <StatusBar dark={dark} />
         <div className="device-screen">
           <Outlet />
           {isTab && <BottomNav />}

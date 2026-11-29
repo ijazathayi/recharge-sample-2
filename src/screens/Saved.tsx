@@ -19,7 +19,7 @@ export function Saved() {
       amount: 0,
       commission: 0,
       planLabel: 'Choose a plan',
-      method: 'UPI · GPay',
+      method: 'Recharge Wallet',
     })
     nav('/plans')
   }

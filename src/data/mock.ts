@@ -19,6 +19,10 @@ export type Txn = {
   method: string
   at: string
   note?: string
+  /** Set when the wallet had less money than the payment needed. */
+  reason?: 'insufficient'
+  /** Rupees taken off the wallet debit for this payment. 0 when none applied. */
+  cashback?: number
 }
 
 export type Plan = {

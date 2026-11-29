@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, Loader2, ShieldCheck, Wallet as WalletIcon } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Loader2, ShieldCheck, Smartphone, Wallet as WalletIcon } from 'lucide-react'
 import { Body, Button, Section, TopBar } from '../components/ui'
 import { inr } from '../data/mock'
 import { useApp } from '../lib/state'
@@ -11,11 +11,26 @@ const kindLabel = { topup: 'Money added', debit: 'Recharge payment', refund: 'Re
 
 export function WalletScreen() {
   const nav = useNavigate()
-  const { wallet, topUp } = useApp()
-  const [amount, setAmount] = useState(500)
+  const [params] = useSearchParams()
+  const { wallet, topUp, draft } = useApp()
+  // /wallet?amount=164 prefills the shortfall from an under-funded recharge.
+  const requested = Math.ceil(Number(params.get('amount')))
+  const [amount, setAmount] = useState(
+    Number.isFinite(requested) && requested > 0 ? Math.min(10000, requested) : 500,
+  )
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [done, setDone] = useState('')
+
+  // Arriving from an under-funded recharge: say what the money is for and
+  // offer a way straight back to the payment once the balance covers it.
+  const pending = draft && draft.amount > 0 ? draft : null
+  const shortfall = pending ? Math.max(0, pending.amount - wallet.balance) : 0
+  // Offer the exact amount the pending payment still needs as a one-tap chip.
+  const chips =
+    pending && shortfall > 0 && !quick.includes(Math.ceil(shortfall))
+      ? [Math.ceil(shortfall), ...quick]
+      : quick
 
   const add = async () => {
     setBusy(true)
@@ -53,10 +68,26 @@ export function WalletScreen() {
           <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 4 }}>Available balance · usable for any recharge</div>
         </div>
 
+        {pending && (
+          <div className="card tint mt14 row" style={{ gap: 10, padding: 13 }}>
+            <Smartphone size={17} color="var(--brand)" style={{ flex: 'none', marginTop: 2 }} />
+            <div style={{ flex: 1 }}>
+              <div className="h3">
+                {pending.service} · {pending.number}
+              </div>
+              <div className="tiny muted" style={{ marginTop: 3, lineHeight: 1.5 }}>
+                {shortfall > 0
+                  ? `Add ${inr(shortfall)} and your ${inr(pending.amount)} payment can go through.`
+                  : `Your balance now covers this ${inr(pending.amount)} payment.`}
+              </div>
+            </div>
+          </div>
+        )}
+
         <Section title="Add money" />
         <div className="card flat">
           <div className="chips">
-            {quick.map((q) => (
+            {chips.map((q) => (
               <button key={q} className={`op-chip ${amount === q ? 'on' : ''}`} onClick={() => setAmount(q)}>
                 {inr(q)}
               </button>
@@ -90,6 +121,18 @@ export function WalletScreen() {
           {done && (
             <div className="tiny mt8" style={{ color: 'var(--success)' }}>
               {done}
+            </div>
+          )}
+          {pending && shortfall > 0 && done && (
+            <div className="tiny mt8" style={{ color: 'var(--danger)' }}>
+              Still short by {inr(shortfall)} for this payment.
+            </div>
+          )}
+          {pending && shortfall === 0 && (
+            <div className="mt14">
+              <Button variant="soft" onClick={() => nav('/confirm')}>
+                Continue to payment <ArrowRight size={15} />
+              </Button>
             </div>
           )}
           <div className="row tiny muted mt14" style={{ gap: 6 }}>

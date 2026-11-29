@@ -76,7 +76,7 @@ export function Recharge() {
       amount: 0,
       commission: 0,
       planLabel: 'Choose a plan',
-      method: 'UPI · GPay',
+      method: 'Recharge Wallet',
     })
     nav('/plans')
   }
@@ -330,18 +330,14 @@ export function Plans() {
 /*  3. Confirm                                                         */
 /* ------------------------------------------------------------------ */
 
-const methods = [
-  { id: 'gpay', label: 'UPI · Google Pay', sub: 'rahul@okhdfcbank', color: '#1a73e8', initials: 'GP' },
-  { id: 'phonepe', label: 'UPI · PhonePe', sub: 'rahul@ybl', color: '#5f259f', initials: 'PP' },
-  { id: 'paytm', label: 'UPI · Paytm', sub: '9876543210@paytm', color: '#00b9f1', initials: 'PT' },
-  { id: 'card', label: 'Card · HDFC', sub: '•••• 4482', color: '#004b8d', initials: 'HD' },
-  { id: 'nb', label: 'Netbanking · ICICI', sub: 'Savings ····7712', color: '#f37e20', initials: 'IC' },
-]
-
 export function Confirm() {
   const nav = useNavigate()
-  const { draft, startDraft, wallet } = useApp()
-  const [method, setMethod] = useState('')
+  const { draft, startDraft, wallet, refreshWallet } = useApp()
+
+  // Re-read the balance on entry so a top-up made elsewhere is reflected here.
+  useEffect(() => {
+    void refreshWallet()
+  }, [refreshWallet])
 
   if (!draft || draft.amount <= 0) {
     return (
@@ -362,19 +358,15 @@ export function Confirm() {
     )
   }
 
+  // Real discount: ₹10 off any payment of ₹299+, taken off the wallet debit.
   const cashback = draft.amount >= 299 ? 10 : 0
-  const total = draft.amount
-  const walletMethod = {
-    id: 'wallet',
-    label: 'Recharge Wallet',
-    sub: `${inr(wallet.balance)} available`,
-    color: '#312e81',
-    initials: 'EW',
-  }
-  const options = wallet.balance >= total ? [walletMethod, ...methods] : methods
-  const selected = method || options[0].label
+  const total = draft.amount - cashback
+  const shortfall = Math.max(0, total - wallet.balance)
+  const funded = shortfall === 0
+  const addMoney = () => nav(`/wallet?amount=${Math.ceil(shortfall)}`)
   const pay = () => {
-    startDraft({ ...draft, method: selected, cashback })
+    if (!funded) return
+    startDraft({ ...draft, method: 'Recharge Wallet', cashback })
     nav('/processing')
   }
 
@@ -425,38 +417,61 @@ export function Confirm() {
           </div>
         </div>
 
-        <Section title="Pay using" />
-        <div className="list">
-          {options.map((m) => (
-            <button key={m.id} className={`pay ${selected === m.label ? 'on' : ''}`} onClick={() => setMethod(m.label)}>
-              <span className="avatar-ic" style={{ background: m.color, width: 34, height: 34, borderRadius: 11, fontSize: 10 }}>
-                {m.initials}
+        <Section title="Pay from wallet" />
+        <div className="card flat">
+          <div className="row" style={{ gap: 12 }}>
+            <span
+              className="avatar-ic"
+              style={{ background: '#312e81', width: 36, height: 36, borderRadius: 12, fontSize: 10 }}
+            >
+              EW
+            </span>
+            <div style={{ flex: 1 }}>
+              <div className="h3">Recharge Wallet</div>
+              <div className="tiny muted" style={{ marginTop: 2 }}>
+                {funded
+                  ? `${inr(wallet.balance)} available · ${inr(wallet.balance - total)} left after this payment`
+                  : `${inr(wallet.balance)} available`}
+              </div>
+            </div>
+            {funded ? (
+              <span className="pill success">Enough balance</span>
+            ) : (
+              <span className="pill" style={{ color: 'var(--danger)' }}>
+                Short by {inr(shortfall)}
               </span>
-              <span className="grow" style={{ flex: 1 }}>
-                <span className="t1" style={{ display: 'block' }}>
-                  {m.label}
-                </span>
-                <span className="t2" style={{ display: 'block' }}>
-                  {m.sub}
-                </span>
-              </span>
-              <span className="radio" />
-            </button>
-          ))}
-        </div>
+            )}
+          </div>
 
-        <div className="row tiny muted" style={{ marginTop: 14, gap: 6, justifyContent: 'center' }}>
-          <ShieldCheck size={13} />
-          {selected === walletMethod.label
-            ? 'Debited from your Recharge wallet balance'
-            : 'Prototype — no real money moves'}
+          <div className="divider" style={{ margin: '14px 0' }} />
+
+          <div className="row tiny muted" style={{ gap: 6, lineHeight: 1.6 }}>
+            <ShieldCheck size={13} style={{ flex: 'none', marginTop: 2 }} />
+            <span>
+              {funded
+                ? `${inr(total)} is debited from your wallet the moment the operator accepts this recharge.`
+                : `Recharges are paid from wallet cash. Add ${inr(shortfall)} to your wallet, then pay for this recharge.`}
+            </span>
+          </div>
+
+          {!funded && (
+            <div className="mt14">
+              <Button onClick={addMoney}>Add {inr(shortfall)} to wallet</Button>
+            </div>
+          )}
         </div>
       </Body>
 
       <div className="screen-footer">
-        <Button lg onClick={pay}>
-          Pay {inr(total)} securely
-        </Button>
+        {funded ? (
+          <Button lg onClick={pay}>
+            Pay {inr(total)} from wallet
+          </Button>
+        ) : (
+          <Button lg onClick={addMoney}>
+            Add {inr(shortfall)} to wallet
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -466,7 +481,7 @@ export function Confirm() {
 /*  4. Processing                                                      */
 /* ------------------------------------------------------------------ */
 
-const paySteps = ['Verifying payment with bank', 'Sending request to operator', 'Applying plan to number']
+const paySteps = ['Checking your wallet balance', 'Sending request to operator', 'Applying plan to number']
 
 export function Processing() {
   const nav = useNavigate()
@@ -486,7 +501,7 @@ export function Processing() {
   useEffect(() => {
     const t = setTimeout(() => {
       settled.current = true
-      completeDraft(status)
+      void completeDraft(status)
     }, 2400)
     return () => clearTimeout(t)
   }, [completeDraft, status])
@@ -574,7 +589,7 @@ export function Processing() {
 
 export function Result() {
   const nav = useNavigate()
-  const { lastTxn } = useApp()
+  const { lastTxn, wallet } = useApp()
 
   if (!lastTxn) {
     return (
@@ -597,6 +612,10 @@ export function Result() {
 
   const ok = lastTxn.status === 'SUCCESS'
   const pending = lastTxn.status === 'PENDING'
+  // A wallet shortfall is not a dead end: send the user straight to a top-up
+  // sized to what the recharge still needs.
+  const needsMoney = !ok && !pending && lastTxn.reason === 'insufficient'
+  const topUpAmount = Math.max(1, Math.ceil(lastTxn.amount - wallet.balance))
 
   return (
     <div className="screen">
@@ -613,7 +632,7 @@ export function Result() {
               ? 'Plan applied to the number. Receipt saved in your history.'
               : pending
                 ? 'Operator confirmation is taking longer than usual.'
-                : 'Your money is safe. Any debit is refunded automatically.'}
+                : 'Nothing was debited from your wallet for this attempt.'}
           </div>
           <div style={{ fontSize: 36, fontWeight: 800, letterSpacing: -1.4, marginTop: 18 }}>{inr(lastTxn.amount)}</div>
           <div className="tiny muted" style={{ marginTop: 4 }}>
@@ -638,14 +657,18 @@ export function Result() {
               <span className="v">{lastTxn.method}</span>
             </div>
             <div className="kv-row">
+              <span className="k">Wallet debit</span>
+              <span className="v">{inr(Math.max(0, lastTxn.amount - (lastTxn.cashback ?? 0)))}</span>
+            </div>
+            <div className="kv-row">
               <span className="k">Transaction ID</span>
               <span className="v">{lastTxn.id}</span>
             </div>
             <div className="divider" />
             <div className="kv-row">
-              <span className="k">Cashback earned</span>
-              <span className="v" style={{ color: ok ? 'var(--success)' : 'var(--muted)' }}>
-                {ok ? inr(Math.max(4, Math.round(lastTxn.amount * 0.02))) : '—'}
+              <span className="k">Cashback applied</span>
+              <span className="v" style={{ color: lastTxn.cashback ? 'var(--success)' : 'var(--muted)' }}>
+                {lastTxn.cashback ? `− ${inr(lastTxn.cashback)}` : '—'}
               </span>
             </div>
           </div>
@@ -656,20 +679,29 @@ export function Result() {
             <div className="h3">{pending ? 'What happens next' : 'Refund details'}</div>
             <p className="small muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
               {pending
-                ? 'We will confirm the recharge with the operator shortly. You will be notified on SMS and email.'
-                : 'The debit, if any, is reversed to the source account within 3–5 working days.'}
+                ? 'We will confirm the recharge with the operator shortly. The status updates in your transaction history.'
+                : 'No money left your wallet for this attempt, so there is nothing to refund. Top up and try again.'}
             </p>
           </div>
         )}
       </Body>
 
       <div className="screen-footer">
-        <Button lg onClick={() => nav(`/history/${lastTxn.id}`)}>
-          View receipt <ChevronRight size={17} />
-        </Button>
+        {needsMoney ? (
+          <Button lg onClick={() => nav(`/wallet?amount=${topUpAmount}`)}>
+            Add {inr(topUpAmount)} to wallet
+          </Button>
+        ) : (
+          <Button lg onClick={() => nav(`/history/${lastTxn.id}`)}>
+            View receipt <ChevronRight size={17} />
+          </Button>
+        )}
         <div className="mt8">
-          <Button variant="ghost" onClick={() => nav(!ok ? '/recharge' : '/home')}>
-            {!ok ? 'Try again' : 'Back to home'}
+          <Button
+            variant="ghost"
+            onClick={() => nav(needsMoney ? '/home' : !ok ? '/recharge' : '/home')}
+          >
+            {needsMoney || ok ? 'Back to home' : 'Try again'}
           </Button>
         </div>
       </div>

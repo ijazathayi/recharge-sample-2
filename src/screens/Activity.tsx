@@ -167,10 +167,18 @@ export function TxnDetail() {
               <span className="k">Convenience fee</span>
               <span className="v">₹0</span>
             </div>
+            {(txn.cashback ?? 0) > 0 && (
+              <div className="kv-row">
+                <span className="k">Cashback applied</span>
+                <span className="v" style={{ color: 'var(--success)' }}>
+                  − {inr(txn.cashback ?? 0)}
+                </span>
+              </div>
+            )}
             <div className="divider" />
             <div className="kv-row">
               <span className="k">Amount paid</span>
-              <span className="v total">{inr(txn.amount)}</span>
+              <span className="v total">{inr(Math.max(0, txn.amount - (txn.cashback ?? 0)))}</span>
             </div>
           </div>
         </div>
@@ -228,7 +236,7 @@ export function Offers() {
       <div style={{ padding: '6px 18px 0' }}>
         <div className="h1">Offers</div>
         <div className="small muted" style={{ marginTop: 4 }}>
-          Cashback and discounts, refreshed weekly
+          Cashback is applied automatically when you pay
         </div>
       </div>
 
@@ -236,10 +244,10 @@ export function Offers() {
         <div className="hero mt14" style={{ padding: 16 }}>
           <span className="badge">Rewards</span>
           <div className="h2" style={{ marginTop: 10, fontSize: 17 }}>
-            You&apos;ve earned ₹148 cashback
+            ₹10 off every ₹299+ payment
           </div>
           <p style={{ fontSize: 12, color: '#e9e5ff', marginTop: 6 }}>
-            Credited to your wallet across {7} payments this month.
+            Applied at checkout and taken off the wallet debit — no code needed.
           </p>
           <button
             className="btn"
@@ -286,6 +294,11 @@ export function Offers() {
             </div>
           </div>
         </div>
+
+        <p className="tiny muted center" style={{ marginTop: 14, lineHeight: 1.6 }}>
+          Sample promotions from the demo. Only the automatic ₹10 cashback is applied at checkout —
+          codes and referrals are showcased, not redeemable yet.
+        </p>
       </Body>
     </div>
   )
