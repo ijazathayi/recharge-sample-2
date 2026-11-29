@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Globe2, ShieldCheck, Zap, Smartphone, Check } from 'lucide-react'
+import { ArrowRight, Globe2, ShieldCheck, Zap, Smartphone, Loader2 } from 'lucide-react'
 import { Button } from '../components/ui'
 import { useApp } from '../lib/state'
 
 export function Splash() {
   const nav = useNavigate()
-  const { signedIn } = useApp()
+  const { signedIn, ready } = useApp()
   useEffect(() => {
-    const t = setTimeout(() => nav(signedIn ? '/home' : '/onboarding', { replace: true }), 1700)
+    if (!ready) return
+    const t = setTimeout(() => nav(signedIn ? '/home' : '/onboarding', { replace: true }), 1300)
     return () => clearTimeout(t)
-  }, [nav, signedIn])
+  }, [nav, signedIn, ready])
 
   return (
     <div
@@ -147,10 +148,7 @@ export function Onboarding() {
       </div>
 
       <div className="screen-footer">
-        <Button
-          lg
-          onClick={() => (last ? nav('/login') : setI(i + 1))}
-        >
+        <Button lg onClick={() => (last ? nav('/login') : setI(i + 1))}>
           {last ? 'Get started' : 'Continue'} <ArrowRight size={17} />
         </Button>
         <p className="center small muted" style={{ marginTop: 10 }}>
@@ -161,26 +159,58 @@ export function Onboarding() {
   )
 }
 
+const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
+
 export function Login() {
   const nav = useNavigate()
-  const { signIn } = useApp()
+  const { requestOtp, verifyOtp } = useApp()
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [phone, setPhone] = useState('')
   const [name, setName] = useState('')
   const [otp, setOtp] = useState('')
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sentTo, setSentTo] = useState('')
+  const [devCode, setDevCode] = useState('')
+  const [resendIn, setResendIn] = useState(0)
+
   const valid = /^[6-9]\d{9}$/.test(phone)
 
-  const sendOtp = () => {
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const t = setInterval(() => setResendIn((v) => Math.max(0, v - 1)), 1000)
+    return () => clearInterval(t)
+  }, [resendIn])
+
+  const send = async () => {
     if (!valid) return setErr('Enter a valid 10-digit Indian mobile number')
     setErr('')
-    setStep('otp')
+    setBusy(true)
+    try {
+      const res = await requestOtp(phone, name)
+      setSentTo(res.sentTo)
+      setDevCode(res.devCode || '')
+      setResendIn(res.resendAfterSeconds || 45)
+      setOtp('')
+      setStep('otp')
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const verify = () => {
-    if (otp.length !== 4) return setErr('Enter the 4-digit code')
-    signIn(phone, name)
-    nav('/home', { replace: true })
+  const verify = async () => {
+    if (otp.length !== 6) return setErr('Enter the 6-digit code')
+    setErr('')
+    setBusy(true)
+    try {
+      await verifyOtp(phone, otp, name)
+      nav('/home', { replace: true })
+    } catch (e) {
+      setErr(errorText(e))
+      setBusy(false)
+    }
   }
 
   return (
@@ -208,16 +238,13 @@ export function Login() {
               Welcome back
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 8, lineHeight: 1.6 }}>
-              Log in with your mobile number. We&apos;ll send a one-time password to verify it&apos;s you.
+              Log in with your mobile number. We&apos;ll text you a 6-digit one-time password to verify it&apos;s you.
             </p>
 
             <div className="mt20 field">
               <label>Mobile number</label>
               <div className="row" style={{ gap: 8 }}>
-                <div
-                  className="input"
-                  style={{ width: 76, textAlign: 'center', padding: 16, color: 'var(--muted)' }}
-                >
+                <div className="input" style={{ width: 76, textAlign: 'center', padding: 16, color: 'var(--muted)' }}>
                   +91
                 </div>
                 <input
@@ -230,23 +257,33 @@ export function Login() {
                   style={{ flex: 1 }}
                 />
               </div>
-              {err && <span className="small" style={{ color: 'var(--danger)' }}>{err}</span>}
+              {err && (
+                <span className="small" style={{ color: 'var(--danger)' }}>
+                  {err}
+                </span>
+              )}
             </div>
 
             <div className="mt20 field">
-              <label>Your name</label>
+              <label>Your name {name ? '' : '(optional)'}</label>
               <input
                 className="input"
                 placeholder="Rahul Sharma"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
-              <span className="tiny muted">Used on your receipts and saved recharges.</span>
+              <span className="tiny muted">Used on your receipts and wallet statements.</span>
             </div>
 
             <div className="mt20">
-              <Button lg onClick={sendOtp} disabled={!valid}>
-                Send OTP
+              <Button lg onClick={send} disabled={!valid || busy}>
+                {busy ? (
+                  <>
+                    <Loader2 size={16} className="spin" /> Sending code
+                  </>
+                ) : (
+                  'Send OTP'
+                )}
               </Button>
             </div>
 
@@ -256,9 +293,10 @@ export function Login() {
             </div>
 
             <div className="card tint mt20" style={{ boxShadow: 'none' }}>
-              <div className="h3">Prototype mode</div>
+              <div className="h3">One account, everything saved</div>
               <p className="small muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
-                No SMS is sent. Use any 10-digit number starting with 6–9, then enter any 4 digits as the OTP.
+                Your number, wallet balance and recharge history live in your account — sign in on any phone to get
+                them back.
               </p>
             </div>
           </div>
@@ -268,14 +306,16 @@ export function Login() {
               Verify your number
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-              Sent to +91 {phone.slice(0, 5)} {phone.slice(5)}
+              Sent to {sentTo || `+91 ${phone}`}
             </p>
-            <p className="tiny muted" style={{ marginTop: 4 }}>
-              Signing in as {name.trim() || 'Rahul Sharma'}
-            </p>
+            {name.trim() && (
+              <p className="tiny muted" style={{ marginTop: 4 }}>
+                Signing in as {name.trim()}
+              </p>
+            )}
 
             <div className="mt20">
-              <OtpBoxes value={otp} onChange={(v) => setOtp(v)} />
+              <OtpBoxes value={otp} onChange={setOtp} onComplete={() => undefined} />
             </div>
             {err && (
               <span className="small" style={{ color: 'var(--danger)', display: 'block', marginTop: 8 }}>
@@ -283,21 +323,36 @@ export function Login() {
               </span>
             )}
 
+            {devCode && (
+              <div className="card tint mt14" style={{ boxShadow: 'none' }}>
+                <div className="h3">Test code: {devCode}</div>
+                <p className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>
+                  No SMS was sent. Enter this code, or connect an SMS provider to deliver real codes.
+                </p>
+              </div>
+            )}
+
             <div className="mt20">
-              <Button lg onClick={verify} disabled={otp.length !== 4}>
-                Verify &amp; continue
+              <Button lg onClick={verify} disabled={otp.length !== 6 || busy}>
+                {busy ? (
+                  <>
+                    <Loader2 size={16} className="spin" /> Verifying
+                  </>
+                ) : (
+                  'Verify & continue'
+                )}
               </Button>
             </div>
 
             <div className="center mt14">
-              <button className="link-btn" onClick={() => setStep('phone')}>
+              <button className="link-btn" onClick={() => { setStep('phone'); setErr('') }}>
                 Change number
               </button>
               <span className="small muted" style={{ margin: '0 8px' }}>
                 ·
               </span>
-              <button className="link-btn" onClick={() => setOtp('1234')}>
-                Auto-fill demo OTP
+              <button className="link-btn" onClick={send} disabled={resendIn > 0 || busy}>
+                {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
               </button>
             </div>
           </div>
@@ -307,21 +362,30 @@ export function Login() {
   )
 }
 
-function OtpBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function OtpBoxes({
+  value,
+  onChange,
+  onComplete,
+}: {
+  value: string
+  onChange: (v: string) => void
+  onComplete: () => void
+}) {
+  const digits = 6
   return (
-    <div className="row" style={{ gap: 10 }}>
-      {[0, 1, 2, 3].map((n) => (
+    <div className="row" style={{ gap: 8 }}>
+      {Array.from({ length: digits }).map((_, n) => (
         <div
           key={n}
           style={{
             flex: 1,
-            height: 60,
-            borderRadius: 16,
+            height: 56,
+            borderRadius: 14,
             border: `1.5px solid ${value[n] ? 'var(--brand)' : 'var(--line)'}`,
             background: value[n] ? 'var(--brand-soft)' : 'var(--surface)',
             display: 'grid',
             placeItems: 'center',
-            fontSize: 22,
+            fontSize: 20,
             fontWeight: 800,
             position: 'relative',
           }}
@@ -332,18 +396,18 @@ function OtpBoxes({ value, onChange }: { value: string; onChange: (v: string) =>
             value={value[n] ?? ''}
             onChange={(e) => {
               const d = e.target.value.replace(/\D/g, '')
-              const next = (value.slice(0, n) + d + value.slice(n + 1)).slice(0, 4)
+              const next = (value.slice(0, n) + d + value.slice(n + 1)).slice(0, digits)
               onChange(next)
               const el = e.target.parentElement?.parentElement?.querySelectorAll('input')[n + 1] as
                 | HTMLInputElement
                 | undefined
               el?.focus()
+              if (next.length === digits) onComplete()
             }}
             style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }}
           />
         </div>
       ))}
-      <Check size={0} />
     </div>
   )
 }

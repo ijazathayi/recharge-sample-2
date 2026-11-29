@@ -8,7 +8,9 @@ import {
   type ReactNode,
 } from 'react'
 import { seedTxns, type Txn, type TxnStatus } from '../data/mock'
-import { deleteAllSaved, deleteSaved, fetchSaved, normalizePhone, pushSaved } from './remote'
+import { api, formatPhone, type OtpResponse, type SavedRecharge, type User, type Wallet } from './api'
+
+export type { SavedRecharge, User, Wallet, WalletTxn } from './api'
 
 export type Draft = {
   service: string
@@ -22,32 +24,23 @@ export type Draft = {
   cashback?: number
 }
 
-export type User = { name: string; phone: string; email: string }
-
-export type SavedRecharge = {
-  id: string
-  name: string
-  number: string
-  operator: string
-  plan: string
-  amount: number
-  status: TxnStatus
-  at: string
-}
-
 type AppCtx = {
   theme: 'light' | 'dark'
   toggleTheme: () => void
   user: User
   signedIn: boolean
-  signIn: (phone: string, name: string) => void
-  signOut: () => void
-  txns: Txn[]
+  /** False until the session check against the server finishes. */
+  ready: boolean
+  requestOtp: (phone: string, name?: string) => Promise<OtpResponse>
+  verifyOtp: (phone: string, code: string, name?: string) => Promise<void>
+  signOut: () => Promise<void>
+  wallet: Wallet
+  topUp: (amount: number) => Promise<void>
+  refreshWallet: () => Promise<void>
   saved: SavedRecharge[]
-  /** True when the API is serving reads/writes from Neon, false when only this browser is used. */
-  synced: boolean
   removeSaved: (id: string) => void
   clearSaved: () => void
+  txns: Txn[]
   draft: Draft | null
   lastTxn: Txn | null
   startDraft: (d: Draft) => void
@@ -57,11 +50,8 @@ type AppCtx = {
 
 const Ctx = createContext<AppCtx | null>(null)
 
-const defaultUser: User = {
-  name: 'Rahul Sharma',
-  phone: '+91 98765 43210',
-  email: 'rahul.sharma@gmail.com',
-}
+const emptyUser: User = { id: '', name: '', phone: '', email: '', memberSince: '' }
+const emptyWallet: Wallet = { balance: 0, txns: [] }
 
 const readTheme = (): 'light' | 'dark' => {
   try {
@@ -73,50 +63,14 @@ const readTheme = (): 'light' | 'dark' => {
   return 'light'
 }
 
-const readUser = (): User => {
-  try {
-    const raw = localStorage.getItem('rc-user')
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<User>
-      if (p && typeof p.phone === 'string' && p.phone) {
-        return {
-          name: p.name || defaultUser.name,
-          phone: p.phone,
-          email: p.email || defaultUser.email,
-        }
-      }
-    }
-  } catch {
-    /* ignore malformed storage */
-  }
-  return defaultUser
-}
-
-const readSignedIn = (): boolean => {
-  try {
-    return localStorage.getItem('rc-auth') === '1'
-  } catch {
-    return false
-  }
-}
-
-const readSaved = (): SavedRecharge[] => {
-  try {
-    const raw = localStorage.getItem('rc-saved')
-    const list = raw ? (JSON.parse(raw) as SavedRecharge[]) : []
-    return Array.isArray(list) ? list.filter((s) => s && typeof s.id === 'string') : []
-  } catch {
-    return []
-  }
-}
-
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(readTheme)
-  const [user, setUser] = useState<User>(readUser)
-  const [signedIn, setSignedIn] = useState<boolean>(readSignedIn)
+  const [user, setUser] = useState<User>(emptyUser)
+  const [signedIn, setSignedIn] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [wallet, setWallet] = useState<Wallet>(emptyWallet)
   const [txns, setTxns] = useState<Txn[]>(seedTxns)
-  const [saved, setSaved] = useState<SavedRecharge[]>(readSaved)
-  const [synced, setSynced] = useState(false)
+  const [saved, setSaved] = useState<SavedRecharge[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [lastTxn, setLastTxn] = useState<Txn | null>(null)
 
@@ -129,72 +83,83 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [theme])
 
+  // Restore the session from the httpOnly cookie on load.
   useEffect(() => {
-    try {
-      localStorage.setItem('rc-user', JSON.stringify(user))
-    } catch {
-      /* ignore */
-    }
-  }, [user])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('rc-auth', signedIn ? '1' : '0')
-    } catch {
-      /* ignore */
-    }
-  }, [signedIn])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('rc-saved', JSON.stringify(saved))
-    } catch {
-      /* ignore */
-    }
-  }, [saved])
-
-  // Hydrate from Neon once per signed-in phone; the localStorage copy stays as a cache
-  // and keeps the app usable when the API is not there (vite dev, no DATABASE_URL).
-  useEffect(() => {
-    if (!signedIn) {
-      setSynced(false)
-      return
-    }
-    const phone = normalizePhone(user.phone)
-    if (!phone) return
     let alive = true
-    void fetchSaved(phone).then((rows) => {
-      if (!alive || rows === null) return
-      setSaved(rows)
-      setSynced(true)
-    })
+    api
+      .me()
+      .then((data) => {
+        if (!alive) return
+        setUser(data.user)
+        setWallet(data.wallet)
+        setSignedIn(true)
+      })
+      .catch(() => {
+        /* 401 simply means signed out */
+      })
+      .finally(() => {
+        if (alive) setReady(true)
+      })
     return () => {
       alive = false
     }
-  }, [signedIn, user.phone])
+  }, [])
+
+  const loadSaved = useCallback(async () => {
+    try {
+      const data = await api.saved.list()
+      setSaved(data.records)
+    } catch {
+      /* keep whatever we have */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (signedIn) void loadSaved()
+    else setSaved([])
+  }, [signedIn, loadSaved])
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'light' ? 'dark' : 'light')), [])
 
-  const signIn = useCallback((phone: string, name: string) => {
-    const digits = phone.replace(/\D/g, '').slice(-10)
-    const clean = name.trim() || defaultUser.name
-    setUser({
-      name: clean,
-      phone: `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`,
-      email: `${clean.split(' ')[0].toLowerCase() || 'user'}@gmail.com`,
-    })
-    setSignedIn(true)
-  }, [])
+  const requestOtp = useCallback((phone: string, name = '') => api.requestOtp(phone, name), [])
 
-  const signOut = useCallback(() => {
+  const verifyOtp = useCallback(
+    async (phone: string, code: string, name = '') => {
+      const data = await api.verifyOtp(phone, code, name)
+      setUser(data.user)
+      setWallet(data.wallet)
+      setSignedIn(true)
+      setDraft(null)
+      setLastTxn(null)
+    },
+    [],
+  )
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.logout()
+    } catch {
+      /* clear locally regardless */
+    }
     setSignedIn(false)
+    setUser(emptyUser)
+    setWallet(emptyWallet)
+    setSaved([])
     setDraft(null)
     setLastTxn(null)
+  }, [])
+
+  const refreshWallet = useCallback(async () => {
     try {
-      localStorage.removeItem('rc-auth')
+      setWallet(await api.wallet.get())
     } catch {
-      /* ignore */
+      /* keep the last known balance */
     }
+  }, [])
+
+  const topUp = useCallback(async (amount: number) => {
+    const data = await api.wallet.topUp(amount)
+    setWallet(data.wallet)
   }, [])
 
   const startDraft = useCallback((d: Draft) => {
@@ -226,10 +191,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ? 'Payment captured. Awaiting operator confirmation.'
               : undefined,
       }
-      setTxns((prev) => [txn, ...prev])
+
       const record: SavedRecharge = {
         id: txn.id,
-        name: user.name,
+        name: user.name || 'Recharge user',
         number: txn.number,
         operator: txn.operator,
         plan: draft.planLabel,
@@ -237,27 +202,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
         status,
         at: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
       }
+
+      setTxns((prev) => [txn, ...prev])
       setSaved((prev) => [record, ...prev].slice(0, 50))
-      if (synced) void pushSaved(normalizePhone(user.phone), record)
+      void api.saved.add(record).catch(() => undefined)
+
+      // Wallet payments debit the ledger; a failed recharge never debits, so
+      // there is nothing to refund.
+      if (draft.method.startsWith('Wallet') && status !== 'FAILED') {
+        void api.wallet
+          .pay(txn.amount, txn.id, `${txn.service} · ${txn.number}`)
+          .then((data) => setWallet(data.wallet))
+          .catch(() => undefined)
+      }
+
       setLastTxn(txn)
       setDraft(null)
     },
-    [draft, user.name, synced, user.phone],
+    [draft, user.name],
   )
 
   const clearLastTxn = useCallback(() => setLastTxn(null), [])
-  const removeSaved = useCallback(
-    (id: string) => {
-      setSaved((prev) => prev.filter((s) => s.id !== id))
-      if (synced) void deleteSaved(normalizePhone(user.phone), id)
-    },
-    [synced, user.phone],
-  )
+
+  const removeSaved = useCallback((id: string) => {
+    setSaved((prev) => prev.filter((s) => s.id !== id))
+    void api.saved.remove(id).catch(() => undefined)
+  }, [])
 
   const clearSaved = useCallback(() => {
     setSaved([])
-    if (synced) void deleteAllSaved(normalizePhone(user.phone))
-  }, [synced, user.phone])
+    void api.saved.clear().catch(() => undefined)
+  }, [])
 
   const value = useMemo<AppCtx>(
     () => ({
@@ -265,11 +240,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       user,
       signedIn,
-      signIn,
+      ready,
+      requestOtp,
+      verifyOtp,
       signOut,
+      wallet,
+      topUp,
+      refreshWallet,
       txns,
       saved,
-      synced,
       removeSaved,
       clearSaved,
       draft,
@@ -283,11 +262,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       user,
       signedIn,
-      signIn,
+      ready,
+      requestOtp,
+      verifyOtp,
       signOut,
+      wallet,
+      topUp,
+      refreshWallet,
       txns,
       saved,
-      synced,
       removeSaved,
       clearSaved,
       draft,
@@ -306,3 +289,5 @@ export function useApp() {
   if (!ctx) throw new Error('useApp must be used inside AppProvider')
   return ctx
 }
+
+export { formatPhone }

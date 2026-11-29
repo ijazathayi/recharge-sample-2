@@ -11,6 +11,7 @@ import {
   Plus,
   ArrowUpRight,
   Sparkles,
+  Wallet,
 } from 'lucide-react'
 import { Body, Pill, Section } from '../components/ui'
 import { offers, inr } from '../data/mock'
@@ -27,8 +28,14 @@ const services = [
 
 export function Home() {
   const nav = useNavigate()
-  const { user, txns, saved } = useApp()
+  const { user, txns, saved, wallet } = useApp()
   const recent = txns.slice(0, 3)
+  const initials = user.name
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
   return (
     <div className="screen">
@@ -39,7 +46,7 @@ export function Home() {
               className="avatar-ic"
               style={{ background: 'linear-gradient(140deg,#4f46e5,#a855f7)', width: 44, height: 44, borderRadius: 15 }}
             >
-              RS
+              {initials || 'RC'}
             </div>
             <div>
               <div className="small muted">Good evening</div>
@@ -92,6 +99,38 @@ export function Home() {
 
         <button
           className="card tint mt14 between"
+          onClick={() => nav('/wallet')}
+          style={{ padding: '13px 15px', width: '100%', textAlign: 'left', fontFamily: 'inherit', color: 'var(--text)' }}
+        >
+          <div className="row">
+            <span
+              className="ic"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 11,
+                background: 'var(--surface)',
+                display: 'grid',
+                placeItems: 'center',
+                color: 'var(--brand)',
+              }}
+            >
+              <Wallet size={17} />
+            </span>
+            <div>
+              <div className="h3" style={{ fontSize: 13 }}>
+                Wallet balance
+              </div>
+              <div className="tiny muted" style={{ marginTop: 2 }}>
+                {inr(wallet.balance)} available · tap to add money
+              </div>
+            </div>
+          </div>
+          <ChevronRight size={17} className="muted" />
+        </button>
+
+        <button
+          className="card tint mt14 between"
           onClick={() => nav('/saved')}
           style={{ padding: '13px 15px', width: '100%', textAlign: 'left', fontFamily: 'inherit', color: 'var(--text)' }}
         >
@@ -116,8 +155,8 @@ export function Home() {
               </div>
               <div className="tiny muted" style={{ marginTop: 2 }}>
                 {saved.length > 0
-                  ? `${saved.length} saved on this device`
-                  : 'Numbers, operator and plan are stored locally'}
+                  ? `${saved.length} saved to your account`
+                  : 'Numbers, operator and plan are kept in your account'}
               </div>
             </div>
           </div>

@@ -21,6 +21,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { Body, Button, Section, TopBar } from '../components/ui'
+import { inr } from '../data/mock'
 import { useApp } from '../lib/state'
 
 /* ------------------------------------------------------------------ */
@@ -29,16 +30,28 @@ import { useApp } from '../lib/state'
 
 export function Profile() {
   const nav = useNavigate()
-  const { user, theme, toggleTheme, signOut, saved } = useApp()
+  const { user, theme, toggleTheme, signOut, saved, wallet } = useApp()
+  const initials = user.name
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
   const rows = [
     {
+      icon: Wallet,
+      label: 'Recharge wallet',
+      sub: `${inr(wallet.balance)} available`,
+      action: () => nav('/wallet'),
+    },
+    {
       icon: Bookmark,
       label: 'Saved recharges',
-      sub: `${saved.length} stored on this device`,
+      sub: `${saved.length} in your account`,
       action: () => nav('/saved'),
     },
-    { icon: Wallet, label: 'Payment methods', sub: '2 UPI IDs · 1 card', action: () => undefined },
+    { icon: CreditCard, label: 'Payment methods', sub: 'Wallet + UPI placeholders', action: () => nav('/wallet') },
     { icon: CreditCard, label: 'Saved numbers', sub: '3 connections', action: () => nav('/recharge') },
     { icon: Share2, label: 'Refer & earn', sub: 'Get ₹75 per friend', action: () => nav('/offers') },
     { icon: Bell, label: 'Notifications', sub: 'SMS and email enabled', action: () => undefined },
@@ -65,7 +78,7 @@ export function Profile() {
                 background: 'linear-gradient(140deg,#4f46e5,#a855f7)',
               }}
             >
-              RS
+              {initials || 'RC'}
             </div>
             <div style={{ flex: 1 }}>
               <div className="row" style={{ gap: 6 }}>
@@ -82,8 +95,8 @@ export function Profile() {
           </div>
 
           <div className="row mt14" style={{ gap: 8 }}>
-            <span className="pill success">KYC verified</span>
-            <span className="pill">Member since 2024</span>
+            <span className="pill success">Number verified</span>
+            <span className="pill">Member since {user.memberSince || 'today'}</span>
           </div>
         </div>
 
@@ -160,9 +173,9 @@ export function Profile() {
         </div>
 
         <div className="center tiny muted mt14" style={{ lineHeight: 1.7 }}>
-          Recharge prototype · v0.1.0
+          Recharge · v0.2.0
           <br />
-          Frontend demo on mock data
+          OTP login · wallet ledger · Neon Postgres
         </div>
       </Body>
     </div>

@@ -7,6 +7,7 @@ import { Bills } from './screens/Bills'
 import { History, Offers, TxnDetail } from './screens/Activity'
 import { Profile, Support } from './screens/Account'
 import { Saved } from './screens/Saved'
+import { WalletScreen } from './screens/Wallet'
 import { Admin } from './screens/Admin'
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/history/:id" element={<TxnDetail />} />
         <Route path="/offers" element={<Offers />} />
         <Route path="/saved" element={<Saved />} />
+        <Route path="/wallet" element={<WalletScreen />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/support" element={<Support />} />
         <Route path="*" element={<Navigate to="/home" replace />} />

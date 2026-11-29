@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless'
+import { createHash, randomBytes } from 'node:crypto'
 
 /**
  * Returns a tagged-template SQL client, or null when no database is configured.
@@ -11,11 +12,107 @@ export function getSql() {
   return neon(url)
 }
 
+export const normalizePhone = (phone) => String(phone || '').replace(/\D/g, '').slice(-10)
+export const isIndianMobile = (phone) => /^[6-9]\d{9}$/.test(phone)
+export const sha256 = (value) => createHash('sha256').update(String(value)).digest('hex')
+export const newToken = () => randomBytes(32).toString('base64url')
+
+export const SESSION_COOKIE = 'rc_session'
+export const SESSION_SECONDS = 60 * 60 * 24 * 30
+
+export function sendJson(res, status, body) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(body))
+}
+
+export function toRecord(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    number: row.number,
+    operator: row.operator,
+    plan: row.plan,
+    amount: row.amount,
+    status: row.status,
+    at: row.at_label,
+  }
+}
+
+export function readCookie(req, name) {
+  const raw = req.headers?.cookie || ''
+  for (const part of raw.split(';')) {
+    const at = part.indexOf('=')
+    if (at < 0) continue
+    if (part.slice(0, at).trim() === name) return decodeURIComponent(part.slice(at + 1).trim())
+  }
+  return ''
+}
+
+export function sessionCookie(req, token, maxAge = SESSION_SECONDS) {
+  const proto = req.headers?.['x-forwarded-proto'] || ''
+  const secure = Boolean(process.env.VERCEL) || proto === 'https'
+  const attrs = [`${SESSION_COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`]
+  if (secure) attrs.push('Secure')
+  return attrs.join('; ')
+}
+
 let schemaReady = false
 
-/** Creates the table on first use so a fresh Neon project needs no manual SQL. */
+/** Creates every table on first use so a fresh Neon project needs no manual SQL. */
 export async function ensureSchema(sql) {
   if (schemaReady) return
+  await sql`
+    create table if not exists users (
+      id uuid primary key default gen_random_uuid(),
+      phone text unique not null,
+      name text not null default '',
+      email text not null default '',
+      created_at timestamptz not null default now(),
+      last_login_at timestamptz
+    )
+  `
+  await sql`
+    create table if not exists otp_codes (
+      id uuid primary key default gen_random_uuid(),
+      phone text not null,
+      code_hash text not null,
+      attempts integer not null default 0,
+      expires_at timestamptz not null,
+      consumed_at timestamptz,
+      created_at timestamptz not null default now()
+    )
+  `
+  await sql`create index if not exists otp_codes_phone_idx on otp_codes (phone, created_at desc)`
+  await sql`
+    create table if not exists sessions (
+      token_hash text primary key,
+      user_id uuid not null references users(id) on delete cascade,
+      created_at timestamptz not null default now(),
+      expires_at timestamptz not null
+    )
+  `
+  await sql`
+    create table if not exists wallets (
+      user_id uuid primary key references users(id) on delete cascade,
+      balance_paise bigint not null default 0,
+      updated_at timestamptz not null default now()
+    )
+  `
+  await sql`
+    create table if not exists wallet_txns (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      kind text not null check (kind in ('topup', 'debit', 'refund')),
+      amount_paise bigint not null,
+      balance_after_paise bigint not null,
+      note text not null default '',
+      ref_id text,
+      created_at timestamptz not null default now()
+    )
+  `
+  await sql`create index if not exists wallet_txns_user_idx on wallet_txns (user_id, created_at desc)`
   await sql`
     create table if not exists saved_recharges (
       id          text primary key,
@@ -37,24 +134,52 @@ export async function ensureSchema(sql) {
   schemaReady = true
 }
 
-export const normalizePhone = (phone) => String(phone || '').replace(/\D/g, '').slice(-10)
-
-export function sendJson(res, status, body) {
-  res.statusCode = status
-  res.setHeader('Content-Type', 'application/json')
-  res.setHeader('Cache-Control', 'no-store')
-  res.end(JSON.stringify(body))
+/** The signed-in user for this request, or null. */
+export async function sessionUser(sql, req) {
+  const token = readCookie(req, SESSION_COOKIE)
+  if (!token) return null
+  const rows = await sql`
+    select u.id, u.phone, u.name, u.email, u.created_at
+    from sessions s
+    join users u on u.id = s.user_id
+    where s.token_hash = ${sha256(token)} and s.expires_at > now()
+    limit 1
+  `
+  return rows[0] ?? null
 }
 
-export function toRecord(row) {
+export function publicUser(row) {
   return {
     id: row.id,
-    name: row.name,
-    number: row.number,
-    operator: row.operator,
-    plan: row.plan,
-    amount: row.amount,
-    status: row.status,
-    at: row.at_label,
+    phone: row.phone,
+    name: row.name || 'Recharge user',
+    email: row.email || '',
+    memberSince: new Date(row.created_at).toLocaleDateString('en-IN', {
+      month: 'short',
+      year: 'numeric',
+    }),
+  }
+}
+
+export async function walletState(sql, userId, limit = 20) {
+  const balanceRows = await sql`select balance_paise from wallets where user_id = ${userId}`
+  const txns = await sql`
+    select id, kind, amount_paise, balance_after_paise, note, ref_id, created_at
+    from wallet_txns
+    where user_id = ${userId}
+    order by created_at desc
+    limit ${limit}
+  `
+  return {
+    balance: Number(balanceRows[0]?.balance_paise ?? 0) / 100,
+    txns: txns.map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      amount: Number(t.amount_paise) / 100,
+      balanceAfter: Number(t.balance_after_paise) / 100,
+      note: t.note,
+      ref: t.ref_id || '',
+      at: new Date(t.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+    })),
   }
 }

@@ -1,15 +1,15 @@
-import { ensureSchema, getSql, normalizePhone, sendJson, toRecord } from './_db.js'
+import { ensureSchema, getSql, sendJson, sessionUser, toRecord } from './_db.js'
 
 /**
- * Saved recharge attempts.
+ * Saved recharge attempts for the signed-in user.
  *
- *   GET    /api/recharges?phone=9876543210          list the latest 50
- *   POST   /api/recharges                           body: { phone, record }
- *   DELETE /api/recharges?phone=9876543210&id=RC1   remove one
- *   DELETE /api/recharges?phone=9876543210&all=1    remove all for that phone
+ *   GET    /api/recharges          list the latest 50
+ *   POST   /api/recharges          body: { record }
+ *   DELETE /api/recharges?id=RC1   remove one
+ *   DELETE /api/recharges?all=1    remove all
  *
- * Prototype-level access control: rows are keyed by the phone number the browser
- * sends, with no session of its own. Fine for a demo, not for real user data.
+ * The phone number always comes from the session cookie, never from the request,
+ * so one user cannot read or delete another user's records.
  */
 export default async function handler(req, res) {
   const sql = getSql()
@@ -22,10 +22,11 @@ export default async function handler(req, res) {
 
   try {
     await ensureSchema(sql)
+    const user = await sessionUser(sql, req)
+    if (!user) return sendJson(res, 401, { error: 'Sign in to see saved recharges' })
+    const phone = user.phone
 
     if (req.method === 'GET') {
-      const phone = normalizePhone(req.query?.phone)
-      if (!phone) return sendJson(res, 400, { error: 'phone is required' })
       const rows = await sql`
         select id, name, number, operator, plan, amount, status, at_label
         from saved_recharges
@@ -38,16 +39,15 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}
-      const phone = normalizePhone(body.phone)
       const r = body.record || {}
-      if (!phone || !r.id) return sendJson(res, 400, { error: 'phone and record.id are required' })
+      if (!r.id) return sendJson(res, 400, { error: 'record.id is required' })
 
       await sql`
         insert into saved_recharges (id, phone, name, number, operator, plan, amount, status, at_label)
         values (
           ${String(r.id).slice(0, 40)},
           ${phone},
-          ${String(r.name || 'Guest').slice(0, 80)},
+          ${String(r.name || user.name || 'Guest').slice(0, 80)},
           ${String(r.number || '').slice(0, 30)},
           ${String(r.operator || '').slice(0, 60)},
           ${String(r.plan || '').slice(0, 120)},
@@ -61,9 +61,6 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'DELETE') {
-      const phone = normalizePhone(req.query?.phone)
-      if (!phone) return sendJson(res, 400, { error: 'phone is required' })
-
       if (req.query?.all) {
         await sql`delete from saved_recharges where phone = ${phone}`
         return sendJson(res, 200, { ok: true, cleared: true })

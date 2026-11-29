@@ -8,7 +8,7 @@ const colorFor = (operator: string) => operators.find((o) => o.name === operator
 
 export function Saved() {
   const nav = useNavigate()
-  const { saved, synced, removeSaved, clearSaved, startDraft } = useApp()
+  const { saved, removeSaved, clearSaved, startDraft } = useApp()
 
   const again = (s: SavedRecharge) => {
     startDraft({
@@ -41,9 +41,7 @@ export function Saved() {
         <div className="card tint row" style={{ padding: 13, gap: 10 }}>
           <Bookmark size={17} color="var(--brand)" />
           <div className="tiny muted" style={{ lineHeight: 1.55 }}>
-            {synced
-              ? 'Every recharge you attempt is saved to your Neon database — name, number, operator and plan.'
-              : 'Every recharge you attempt is saved on this device — name, number, operator and plan.'}
+            Every recharge you attempt is saved to your account — name, number, operator and plan.
           </div>
         </div>
 
@@ -125,7 +123,7 @@ export function Saved() {
         )}
 
         <div className="center tiny muted mt14" style={{ lineHeight: 1.65 }}>
-          {synced ? 'Synced to your Neon database · cached in this browser' : 'Stored in this browser only · never sent to a server'}
+          Saved in your Recharge account · visible on any device
         </div>
       </Body>
     </div>

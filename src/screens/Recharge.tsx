@@ -340,8 +340,8 @@ const methods = [
 
 export function Confirm() {
   const nav = useNavigate()
-  const { draft, startDraft } = useApp()
-  const [method, setMethod] = useState(methods[0].label)
+  const { draft, startDraft, wallet } = useApp()
+  const [method, setMethod] = useState('')
 
   if (!draft || draft.amount <= 0) {
     return (
@@ -364,8 +364,17 @@ export function Confirm() {
 
   const cashback = draft.amount >= 299 ? 10 : 0
   const total = draft.amount
+  const walletMethod = {
+    id: 'wallet',
+    label: 'Recharge Wallet',
+    sub: `${inr(wallet.balance)} available`,
+    color: '#312e81',
+    initials: 'EW',
+  }
+  const options = wallet.balance >= total ? [walletMethod, ...methods] : methods
+  const selected = method || options[0].label
   const pay = () => {
-    startDraft({ ...draft, method, cashback })
+    startDraft({ ...draft, method: selected, cashback })
     nav('/processing')
   }
 
@@ -418,8 +427,8 @@ export function Confirm() {
 
         <Section title="Pay using" />
         <div className="list">
-          {methods.map((m) => (
-            <button key={m.id} className={`pay ${method === m.label ? 'on' : ''}`} onClick={() => setMethod(m.label)}>
+          {options.map((m) => (
+            <button key={m.id} className={`pay ${selected === m.label ? 'on' : ''}`} onClick={() => setMethod(m.label)}>
               <span className="avatar-ic" style={{ background: m.color, width: 34, height: 34, borderRadius: 11, fontSize: 10 }}>
                 {m.initials}
               </span>
@@ -437,7 +446,10 @@ export function Confirm() {
         </div>
 
         <div className="row tiny muted" style={{ marginTop: 14, gap: 6, justifyContent: 'center' }}>
-          <ShieldCheck size={13} /> Prototype — no real money moves
+          <ShieldCheck size={13} />
+          {selected === walletMethod.label
+            ? 'Debited from your Recharge wallet balance'
+            : 'Prototype — no real money moves'}
         </div>
       </Body>
 
