@@ -1,14 +1,25 @@
 import { ensureSchema, getSql, isIndianMobile, normalizePhone, sendJson, sha256 } from '../_db.js'
-import { sendSms } from '../_sms.js'
+import { sendOtpSms, smsProvider } from '../_sms.js'
 
 const OTP_SECONDS = 300
 const RESEND_SECONDS = 45
 const MAX_PER_HOUR = 6
 
+/**
+ * Generates a 6-digit code, stores only its hash, and delivers it by real SMS.
+ * If delivery fails the code row is discarded so nothing usable is left behind.
+ */
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return sendJson(res, 405, { error: 'Method not allowed' })
+  }
+
+  if (!smsProvider()) {
+    return sendJson(res, 503, {
+      error: 'SMS delivery is not configured',
+      hint: 'Set SMS_PROVIDER and its keys (fast2sms, msg91 or twilio) in the environment.',
+    })
   }
 
   const sql = getSql()
@@ -37,27 +48,25 @@ export default async function handler(req, res) {
 
     const code = String(Math.floor(100000 + Math.random() * 900000))
     const hash = sha256(`${phone}:${code}:${process.env.OTP_SECRET || 'recharge-prototype'}`)
-    await sql`
+    const inserted = await sql`
       insert into otp_codes (phone, code_hash, expires_at)
       values (${phone}, ${hash}, now() + ${`${OTP_SECONDS} seconds`}::interval)
+      returning id
     `
 
-    const sms = await sendSms(
-      phone,
-      `Your Recharge verification code is ${code}. It expires in 5 minutes. Do not share it with anyone.`,
-    )
-    // The code never goes back to the browser. If no SMS provider is configured it
-    // is written to the runtime log instead, so the owner can still complete a
-    // login (Vercel -> Project -> Logs) until SMS delivery is connected.
-    if (!sms.delivered) console.log(`[otp] ${phone} code=${code} (sms: ${sms.reason})`)
+    const sms = await sendOtpSms(phone, code)
+    if (!sms.ok) {
+      await sql`delete from otp_codes where id = ${inserted[0].id}`
+      console.error(`[otp] delivery failed for ${phone} via ${smsProvider()}: ${sms.reason}`)
+      return sendJson(res, 502, { error: `Could not send SMS: ${sms.reason}` })
+    }
 
+    console.log(`[otp] delivered to ${phone} via ${smsProvider()}`)
     return sendJson(res, 200, {
       ok: true,
       sentTo: `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`,
       expiresInSeconds: OTP_SECONDS,
       resendAfterSeconds: RESEND_SECONDS,
-      delivered: sms.delivered,
-      ...(sms.delivered ? {} : { reason: sms.reason }),
     })
   } catch (err) {
     return sendJson(res, 500, { error: 'Could not send the code', detail: String(err?.message || err) })

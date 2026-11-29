@@ -34,8 +34,6 @@ export type OtpResponse = {
   sentTo: string
   expiresInSeconds: number
   resendAfterSeconds: number
-  delivered: boolean
-  reason?: string
 }
 
 export class ApiError extends Error {

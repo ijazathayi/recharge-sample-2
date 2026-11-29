@@ -171,7 +171,6 @@ export function Login() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [sentTo, setSentTo] = useState('')
-  const [delivered, setDelivered] = useState(true)
   const [resendIn, setResendIn] = useState(0)
 
   const valid = /^[6-9]\d{9}$/.test(phone)
@@ -189,7 +188,6 @@ export function Login() {
     try {
       const res = await requestOtp(phone, name)
       setSentTo(res.sentTo)
-      setDelivered(res.delivered)
       setResendIn(res.resendAfterSeconds || 45)
       setOtp('')
       setStep('otp')
@@ -321,16 +319,6 @@ export function Login() {
               <span className="small" style={{ color: 'var(--danger)', display: 'block', marginTop: 8 }}>
                 {err}
               </span>
-            )}
-
-            {!delivered && (
-              <div className="card tint mt14" style={{ boxShadow: 'none' }}>
-                <div className="h3">SMS delivery is not connected</div>
-                <p className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>
-                  This code was written to the server log. Add SMS_PROVIDER and its keys to deliver codes to
-                  the phone.
-                </p>
-              </div>
             )}
 
             <div className="mt20">
