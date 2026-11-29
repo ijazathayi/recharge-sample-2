@@ -46,7 +46,10 @@ export default async function handler(req, res) {
       phone,
       `Your Recharge verification code is ${code}. It expires in 5 minutes. Do not share it with anyone.`,
     )
-    const devMode = process.env.OTP_DEV_MODE === '1'
+    // Until an SMS provider is connected nobody could receive a code, so the code
+    // comes back in the response (prototype mode). Set OTP_DEV_MODE=0 to disable
+    // once real SMS delivery is live.
+    const devMode = process.env.OTP_DEV_MODE !== '0'
 
     return sendJson(res, 200, {
       ok: true,
