@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { seedTxns, type Txn, type TxnStatus } from '../data/mock'
+import { deleteAllSaved, deleteSaved, fetchSaved, normalizePhone, pushSaved } from './remote'
 
 export type Draft = {
   service: string
@@ -43,6 +44,8 @@ type AppCtx = {
   signOut: () => void
   txns: Txn[]
   saved: SavedRecharge[]
+  /** True when the API is serving reads/writes from Neon, false when only this browser is used. */
+  synced: boolean
   removeSaved: (id: string) => void
   clearSaved: () => void
   draft: Draft | null
@@ -113,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState<boolean>(readSignedIn)
   const [txns, setTxns] = useState<Txn[]>(seedTxns)
   const [saved, setSaved] = useState<SavedRecharge[]>(readSaved)
+  const [synced, setSynced] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [lastTxn, setLastTxn] = useState<Txn | null>(null)
 
@@ -148,6 +152,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
   }, [saved])
+
+  // Hydrate from Neon once per signed-in phone; the localStorage copy stays as a cache
+  // and keeps the app usable when the API is not there (vite dev, no DATABASE_URL).
+  useEffect(() => {
+    if (!signedIn) {
+      setSynced(false)
+      return
+    }
+    const phone = normalizePhone(user.phone)
+    if (!phone) return
+    let alive = true
+    void fetchSaved(phone).then((rows) => {
+      if (!alive || rows === null) return
+      setSaved(rows)
+      setSynced(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [signedIn, user.phone])
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'light' ? 'dark' : 'light')), [])
 
@@ -203,30 +227,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
               : undefined,
       }
       setTxns((prev) => [txn, ...prev])
-      setSaved((prev) =>
-        [
-          {
-            id: txn.id,
-            name: user.name,
-            number: txn.number,
-            operator: txn.operator,
-            plan: draft.planLabel,
-            amount: txn.amount,
-            status,
-            at: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-          },
-          ...prev,
-        ].slice(0, 50),
-      )
+      const record: SavedRecharge = {
+        id: txn.id,
+        name: user.name,
+        number: txn.number,
+        operator: txn.operator,
+        plan: draft.planLabel,
+        amount: txn.amount,
+        status,
+        at: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+      }
+      setSaved((prev) => [record, ...prev].slice(0, 50))
+      if (synced) void pushSaved(normalizePhone(user.phone), record)
       setLastTxn(txn)
       setDraft(null)
     },
-    [draft, user.name],
+    [draft, user.name, synced, user.phone],
   )
 
   const clearLastTxn = useCallback(() => setLastTxn(null), [])
-  const removeSaved = useCallback((id: string) => setSaved((prev) => prev.filter((s) => s.id !== id)), [])
-  const clearSaved = useCallback(() => setSaved([]), [])
+  const removeSaved = useCallback(
+    (id: string) => {
+      setSaved((prev) => prev.filter((s) => s.id !== id))
+      if (synced) void deleteSaved(normalizePhone(user.phone), id)
+    },
+    [synced, user.phone],
+  )
+
+  const clearSaved = useCallback(() => {
+    setSaved([])
+    if (synced) void deleteAllSaved(normalizePhone(user.phone))
+  }, [synced, user.phone])
 
   const value = useMemo<AppCtx>(
     () => ({
@@ -238,6 +269,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signOut,
       txns,
       saved,
+      synced,
       removeSaved,
       clearSaved,
       draft,
@@ -255,6 +287,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signOut,
       txns,
       saved,
+      synced,
       removeSaved,
       clearSaved,
       draft,
