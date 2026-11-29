@@ -36,8 +36,6 @@ export type OtpResponse = {
   resendAfterSeconds: number
   delivered: boolean
   reason?: string
-  /** Only present when the server runs with OTP_DEV_MODE=1. */
-  devCode?: string
 }
 
 export class ApiError extends Error {

@@ -46,10 +46,10 @@ export default async function handler(req, res) {
       phone,
       `Your Recharge verification code is ${code}. It expires in 5 minutes. Do not share it with anyone.`,
     )
-    // Until an SMS provider is connected nobody could receive a code, so the code
-    // comes back in the response (prototype mode). Set OTP_DEV_MODE=0 to disable
-    // once real SMS delivery is live.
-    const devMode = process.env.OTP_DEV_MODE !== '0'
+    // The code never goes back to the browser. If no SMS provider is configured it
+    // is written to the runtime log instead, so the owner can still complete a
+    // login (Vercel -> Project -> Logs) until SMS delivery is connected.
+    if (!sms.delivered) console.log(`[otp] ${phone} code=${code} (sms: ${sms.reason})`)
 
     return sendJson(res, 200, {
       ok: true,
@@ -58,7 +58,6 @@ export default async function handler(req, res) {
       resendAfterSeconds: RESEND_SECONDS,
       delivered: sms.delivered,
       ...(sms.delivered ? {} : { reason: sms.reason }),
-      ...(devMode ? { devCode: code } : {}),
     })
   } catch (err) {
     return sendJson(res, 500, { error: 'Could not send the code', detail: String(err?.message || err) })

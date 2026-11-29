@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Globe2, ShieldCheck, Zap, Smartphone, Loader2 } from 'lucide-react'
 import { Button } from '../components/ui'
@@ -171,7 +171,7 @@ export function Login() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [sentTo, setSentTo] = useState('')
-  const [devCode, setDevCode] = useState('')
+  const [delivered, setDelivered] = useState(true)
   const [resendIn, setResendIn] = useState(0)
 
   const valid = /^[6-9]\d{9}$/.test(phone)
@@ -189,7 +189,7 @@ export function Login() {
     try {
       const res = await requestOtp(phone, name)
       setSentTo(res.sentTo)
-      setDevCode(res.devCode || '')
+      setDelivered(res.delivered)
       setResendIn(res.resendAfterSeconds || 45)
       setOtp('')
       setStep('otp')
@@ -323,11 +323,12 @@ export function Login() {
               </span>
             )}
 
-            {devCode && (
+            {!delivered && (
               <div className="card tint mt14" style={{ boxShadow: 'none' }}>
-                <div className="h3">Test code: {devCode}</div>
+                <div className="h3">SMS delivery is not connected</div>
                 <p className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>
-                  No SMS was sent. Enter this code, or connect an SMS provider to deliver real codes.
+                  This code was written to the server log. Add SMS_PROVIDER and its keys to deliver codes to
+                  the phone.
                 </p>
               </div>
             )}
@@ -372,41 +373,63 @@ function OtpBoxes({
   onComplete: () => void
 }) {
   const digits = 6
+  const refs = useRef<Array<HTMLInputElement | null>>([])
+
+  const fill = (next: string) => {
+    onChange(next)
+    const index = Math.min(next.length, digits - 1)
+    refs.current[index]?.focus()
+    if (next.length === digits) onComplete()
+  }
+
   return (
     <div className="row" style={{ gap: 8 }}>
       {Array.from({ length: digits }).map((_, n) => (
-        <div
+        <input
           key={n}
+          ref={(el) => {
+            refs.current[n] = el
+          }}
+          inputMode="numeric"
+          autoComplete={n === 0 ? 'one-time-code' : 'off'}
+          maxLength={1}
+          autoFocus={n === 0}
+          value={value[n] ?? ''}
+          onChange={(e) => {
+            const typed = e.target.value.replace(/\D/g, '').slice(-1)
+            const next = (value.slice(0, n) + typed + value.slice(n + 1)).slice(0, digits)
+            onChange(next)
+            if (typed && n < digits - 1) refs.current[n + 1]?.focus()
+            if (next.length === digits) onComplete()
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !value[n] && n > 0) refs.current[n - 1]?.focus()
+            if (e.key === 'ArrowLeft' && n > 0) refs.current[n - 1]?.focus()
+            if (e.key === 'ArrowRight' && n < digits - 1) refs.current[n + 1]?.focus()
+          }}
+          onPaste={(e) => {
+            e.preventDefault()
+            const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, digits)
+            if (pasted) fill(pasted)
+          }}
           style={{
             flex: 1,
+            minWidth: 0,
+            width: '100%',
             height: 56,
             borderRadius: 14,
             border: `1.5px solid ${value[n] ? 'var(--brand)' : 'var(--line)'}`,
             background: value[n] ? 'var(--brand-soft)' : 'var(--surface)',
-            display: 'grid',
-            placeItems: 'center',
+            color: 'var(--text)',
+            textAlign: 'center',
             fontSize: 20,
             fontWeight: 800,
-            position: 'relative',
+            fontFamily: 'inherit',
+            padding: 0,
+            outline: 'none',
+            caretColor: 'var(--brand)',
           }}
-        >
-          {value[n] ?? ''}
-          <input
-            inputMode="numeric"
-            value={value[n] ?? ''}
-            onChange={(e) => {
-              const d = e.target.value.replace(/\D/g, '')
-              const next = (value.slice(0, n) + d + value.slice(n + 1)).slice(0, digits)
-              onChange(next)
-              const el = e.target.parentElement?.parentElement?.querySelectorAll('input')[n + 1] as
-                | HTMLInputElement
-                | undefined
-              el?.focus()
-              if (next.length === digits) onComplete()
-            }}
-            style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }}
-          />
-        </div>
+        />
       ))}
     </div>
   )
