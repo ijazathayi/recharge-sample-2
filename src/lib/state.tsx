@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { seedTxns, type Txn, type TxnStatus } from '../data/mock'
-import { api, formatPhone, type OtpResponse, type SavedRecharge, type User, type Wallet } from './api'
+import { api, formatPhone, type SavedRecharge, type User, type Wallet } from './api'
 
 export type { SavedRecharge, User, Wallet, WalletTxn } from './api'
 
@@ -31,8 +31,9 @@ type AppCtx = {
   signedIn: boolean
   /** False until the session check against the server finishes. */
   ready: boolean
-  requestOtp: (phone: string, name?: string) => Promise<OtpResponse>
-  verifyOtp: (phone: string, code: string, name?: string) => Promise<void>
+  signUp: (input: { phone: string; password: string; name: string; email: string }) => Promise<void>
+  signIn: (phone: string, password: string) => Promise<void>
+  forgotPassword: (phone: string) => Promise<string>
   signOut: () => Promise<void>
   wallet: Wallet
   topUp: (amount: number) => Promise<void>
@@ -121,19 +122,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === 'light' ? 'dark' : 'light')), [])
 
-  const requestOtp = useCallback((phone: string, name = '') => api.requestOtp(phone, name), [])
+  const adopt = useCallback((data: { user: User; wallet: Wallet }) => {
+    setUser(data.user)
+    setWallet(data.wallet)
+    setSignedIn(true)
+    setDraft(null)
+    setLastTxn(null)
+  }, [])
 
-  const verifyOtp = useCallback(
-    async (phone: string, code: string, name = '') => {
-      const data = await api.verifyOtp(phone, code, name)
-      setUser(data.user)
-      setWallet(data.wallet)
-      setSignedIn(true)
-      setDraft(null)
-      setLastTxn(null)
+  const signUp = useCallback(
+    async (input: { phone: string; password: string; name: string; email: string }) => {
+      adopt(await api.register(input))
     },
-    [],
+    [adopt],
   )
+
+  const signIn = useCallback(
+    async (phone: string, password: string) => {
+      adopt(await api.login(phone, password))
+    },
+    [adopt],
+  )
+
+  const forgotPassword = useCallback(async (phone: string) => {
+    const data = await api.forgotPassword(phone)
+    return data.temporaryPassword
+  }, [])
 
   const signOut = useCallback(async () => {
     try {
@@ -241,8 +255,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       user,
       signedIn,
       ready,
-      requestOtp,
-      verifyOtp,
+      signUp,
+      signIn,
+      forgotPassword,
       signOut,
       wallet,
       topUp,
@@ -263,8 +278,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       user,
       signedIn,
       ready,
-      requestOtp,
-      verifyOtp,
+      signUp,
+      signIn,
+      forgotPassword,
       signOut,
       wallet,
       topUp,

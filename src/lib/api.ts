@@ -29,12 +29,7 @@ export type SavedRecharge = {
   at: string
 }
 
-export type OtpResponse = {
-  ok: true
-  sentTo: string
-  expiresInSeconds: number
-  resendAfterSeconds: number
-}
+export type ForgotResponse = { ok: true; temporaryPassword: string }
 
 export class ApiError extends Error {
   status: number
@@ -82,9 +77,11 @@ export const formatPhone = (digits: string) => {
 }
 
 export const api = {
-  requestOtp: (phone: string, name: string) => call<OtpResponse>('/api/auth/send-otp', jsonInit({ phone, name })),
-  verifyOtp: (phone: string, code: string, name: string) =>
-    call<{ user: User; wallet: Wallet }>('/api/auth/verify-otp', jsonInit({ phone, code, name })),
+  register: (input: { phone: string; password: string; name: string; email: string }) =>
+    call<{ user: User; wallet: Wallet }>('/api/auth/register', jsonInit(input)),
+  login: (phone: string, password: string) =>
+    call<{ user: User; wallet: Wallet }>('/api/auth/login', jsonInit({ phone, password })),
+  forgotPassword: (phone: string) => call<ForgotResponse>('/api/auth/forgot-password', jsonInit({ phone })),
   me: () => call<{ user: User; wallet: Wallet }>('/api/auth/me'),
   logout: () => call<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
 

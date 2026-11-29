@@ -146,7 +146,7 @@ export function PhoneLayout() {
           screen runs on mock data, no live API or payment gateway is connected.
         </p>
         <ul>
-          <li>Onboarding · OTP login</li>
+          <li>Onboarding · mobile + password login</li>
           <li>Operator &amp; circle detection</li>
           <li>Plans · payment · receipt</li>
           <li>Bill payments · offers · support</li>

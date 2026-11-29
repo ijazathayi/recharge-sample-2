@@ -1,4 +1,4 @@
--- Neon (Postgres) schema: OTP login, user details, wallet ledger, saved recharges.
+-- Neon (Postgres) schema: password login, user details, wallet ledger, saved recharges.
 -- The API creates all of this automatically on first use; run it by hand only if
 -- you want the tables before the first request.
 
@@ -7,20 +7,10 @@ create table if not exists users (
   phone         text unique not null,
   name          text not null default '',
   email         text not null default '',
+  password      text not null default '',
   created_at    timestamptz not null default now(),
   last_login_at timestamptz
 );
-
-create table if not exists otp_codes (
-  id          uuid primary key default gen_random_uuid(),
-  phone       text not null,
-  code_hash   text not null,
-  attempts    integer not null default 0,
-  expires_at  timestamptz not null,
-  consumed_at timestamptz,
-  created_at  timestamptz not null default now()
-);
-create index if not exists otp_codes_phone_idx on otp_codes (phone, created_at desc);
 
 create table if not exists sessions (
   token_hash text primary key,

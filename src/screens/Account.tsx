@@ -54,7 +54,7 @@ export function Profile() {
     { icon: CreditCard, label: 'Payment methods', sub: 'Wallet + UPI placeholders', action: () => nav('/wallet') },
     { icon: CreditCard, label: 'Saved numbers', sub: '3 connections', action: () => nav('/recharge') },
     { icon: Share2, label: 'Refer & earn', sub: 'Get ₹75 per friend', action: () => nav('/offers') },
-    { icon: Bell, label: 'Notifications', sub: 'SMS and email enabled', action: () => undefined },
+    { icon: Bell, label: 'Notifications', sub: 'Alert preferences', action: () => undefined },
     { icon: HelpCircle, label: 'Help & support', sub: 'FAQs, chat and callbacks', action: () => nav('/support') },
     { icon: LayoutDashboard, label: 'Admin console', sub: 'Business dashboard demo', action: () => nav('/admin') },
   ]
@@ -175,7 +175,7 @@ export function Profile() {
         <div className="center tiny muted mt14" style={{ lineHeight: 1.7 }}>
           Recharge · v0.2.0
           <br />
-          OTP login · wallet ledger · Neon Postgres
+          Mobile + password login · wallet ledger · Neon Postgres
         </div>
       </Body>
     </div>

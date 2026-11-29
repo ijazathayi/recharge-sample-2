@@ -1,6 +1,25 @@
 import { neon } from '@neondatabase/serverless'
 import { createHash, randomBytes } from 'node:crypto'
 
+/** Passwords are stored as `salt:sha256(salt + password)`. */
+export function hashPassword(plain) {
+  const salt = randomBytes(16).toString('hex')
+  const digest = createHash('sha256').update(salt + plain).digest('hex')
+  return `${salt}:${digest}`
+}
+
+export function checkPassword(plain, stored) {
+  const value = String(stored || '')
+  const at = value.indexOf(':')
+  if (at < 0) return false
+  const salt = value.slice(0, at)
+  const digest = value.slice(at + 1)
+  if (!salt || !digest) return false
+  const attempt = createHash('sha256').update(salt + String(plain || '')).digest('hex')
+  return attempt === digest
+}
+
+
 /**
  * Returns a tagged-template SQL client, or null when no database is configured.
  * Vercel injects env vars for the deployment, so DATABASE_URL only needs to be
@@ -69,22 +88,15 @@ export async function ensureSchema(sql) {
       phone text unique not null,
       name text not null default '',
       email text not null default '',
+      password text not null default '',
+      attempts integer not null default 0,
       created_at timestamptz not null default now(),
       last_login_at timestamptz
     )
   `
-  await sql`
-    create table if not exists otp_codes (
-      id uuid primary key default gen_random_uuid(),
-      phone text not null,
-      code_hash text not null,
-      attempts integer not null default 0,
-      expires_at timestamptz not null,
-      consumed_at timestamptz,
-      created_at timestamptz not null default now()
-    )
-  `
-  await sql`create index if not exists otp_codes_phone_idx on otp_codes (phone, created_at desc)`
+  // Existing databases predate password login, so add the new columns in place.
+  await sql`alter table users add column if not exists password text not null default ''`
+  await sql`alter table users add column if not exists attempts integer not null default 0`
   await sql`
     create table if not exists sessions (
       token_hash text primary key,

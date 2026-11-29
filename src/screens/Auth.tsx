@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Globe2, ShieldCheck, Zap, Smartphone, Loader2 } from 'lucide-react'
 import { Button } from '../components/ui'
@@ -161,36 +161,49 @@ export function Onboarding() {
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.')
 
+type Mode = 'login' | 'signup' | 'forgot'
+
 export function Login() {
   const nav = useNavigate()
-  const { requestOtp, verifyOtp } = useApp()
-  const [step, setStep] = useState<'phone' | 'otp'>('phone')
+  const { signIn, signUp, forgotPassword } = useApp()
+  const [mode, setMode] = useState<Mode>('login')
   const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
   const [name, setName] = useState('')
-  const [otp, setOtp] = useState('')
+  const [email, setEmail] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [sentTo, setSentTo] = useState('')
-  const [resendIn, setResendIn] = useState(0)
+  const [tempPassword, setTempPassword] = useState('')
 
-  const valid = /^[6-9]\d{9}$/.test(phone)
+  const validPhone = /^[6-9]\d{9}$/.test(phone)
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)
 
-  useEffect(() => {
-    if (resendIn <= 0) return
-    const t = setInterval(() => setResendIn((v) => Math.max(0, v - 1)), 1000)
-    return () => clearInterval(t)
-  }, [resendIn])
-
-  const send = async () => {
-    if (!valid) return setErr('Enter a valid 10-digit Indian mobile number')
+  const switchMode = (next: Mode) => {
+    setMode(next)
     setErr('')
+    setPassword('')
+    setTempPassword('')
+  }
+
+  const submit = async () => {
+    setErr('')
+    if (!validPhone) return setErr('Enter a valid 10-digit Indian mobile number')
+
     setBusy(true)
     try {
-      const res = await requestOtp(phone, name)
-      setSentTo(res.sentTo)
-      setResendIn(res.resendAfterSeconds || 45)
-      setOtp('')
-      setStep('otp')
+      if (mode === 'signup') {
+        if (!name.trim()) throw new Error('Enter your name')
+        if (!validEmail) throw new Error('Enter a valid email address')
+        if (password.length < 6) throw new Error('Password must be at least 6 characters')
+        await signUp({ phone, password, name: name.trim(), email: email.trim() })
+        nav('/home', { replace: true })
+      } else if (mode === 'login') {
+        if (!password) throw new Error('Enter your password')
+        await signIn(phone, password)
+        nav('/home', { replace: true })
+      } else {
+        setTempPassword(await forgotPassword(phone))
+      }
     } catch (e) {
       setErr(errorText(e))
     } finally {
@@ -198,18 +211,13 @@ export function Login() {
     }
   }
 
-  const verify = async () => {
-    if (otp.length !== 6) return setErr('Enter the 6-digit code')
-    setErr('')
-    setBusy(true)
-    try {
-      await verifyOtp(phone, otp, name)
-      nav('/home', { replace: true })
-    } catch (e) {
-      setErr(errorText(e))
-      setBusy(false)
-    }
-  }
+  const title = mode === 'signup' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : 'Welcome back'
+  const blurb =
+    mode === 'signup'
+      ? 'Sign up with your mobile number and a password. Your number is your account ID.'
+      : mode === 'forgot'
+        ? 'Enter your registered mobile number. We will generate a temporary password for you — no OTP, no SMS.'
+        : 'Log in with your mobile number and password.'
 
   return (
     <div className="screen">
@@ -230,195 +238,175 @@ export function Login() {
       </div>
 
       <div className="screen-body" style={{ padding: '22px 22px 24px' }}>
-        {step === 'phone' ? (
-          <div className="anim">
-            <div className="h1" style={{ fontSize: 26 }}>
-              Welcome back
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 8, lineHeight: 1.6 }}>
-              Log in with your mobile number. We&apos;ll text you a 6-digit one-time password to verify it&apos;s you.
-            </p>
+        <div className="anim">
+          <div className="row" style={{ gap: 6, marginBottom: 18 }}>
+            {(['login', 'signup'] as const).map((key) => (
+              <button
+                key={key}
+                onClick={() => switchMode(key)}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  borderRadius: 12,
+                  fontWeight: 700,
+                  fontSize: 13,
+                  fontFamily: 'inherit',
+                  cursor: 'pointer',
+                  background: mode === key ? 'var(--brand-soft)' : 'var(--surface)',
+                  color: mode === key ? 'var(--brand)' : 'var(--muted)',
+                  border: `1.5px solid ${mode === key ? 'var(--brand)' : 'var(--line)'}`,
+                }}
+              >
+                {key === 'login' ? 'Log in' : 'Sign up'}
+              </button>
+            ))}
+          </div>
 
-            <div className="mt20 field">
-              <label>Mobile number</label>
-              <div className="row" style={{ gap: 8 }}>
-                <div className="input" style={{ width: 76, textAlign: 'center', padding: 16, color: 'var(--muted)' }}>
-                  +91
-                </div>
+          <div className="h1" style={{ fontSize: 26 }}>
+            {title}
+          </div>
+          <p className="muted" style={{ fontSize: 13, marginTop: 8, lineHeight: 1.6 }}>
+            {blurb}
+          </p>
+
+          {mode === 'signup' && (
+            <>
+              <div className="mt20 field">
+                <label>Your name</label>
                 <input
-                  className="input input-xl"
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="98765 43210"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  style={{ flex: 1 }}
+                  className="input"
+                  placeholder="Rahul Sharma"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              {err && (
-                <span className="small" style={{ color: 'var(--danger)' }}>
-                  {err}
-                </span>
-              )}
-            </div>
+              <div className="mt20 field">
+                <label>Email</label>
+                <input
+                  className="input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <span className="tiny muted">Shown on your profile and receipts.</span>
+              </div>
+            </>
+          )}
 
+          <div className="mt20 field">
+            <label>Mobile number</label>
+            <div className="row" style={{ gap: 8 }}>
+              <div className="input" style={{ width: 76, textAlign: 'center', padding: 16, color: 'var(--muted)' }}>
+                +91
+              </div>
+              <input
+                className="input input-xl"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="98765 43210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                style={{ flex: 1 }}
+              />
+            </div>
+            <span className="tiny muted">Your mobile number is your unique account ID.</span>
+          </div>
+
+          {mode !== 'forgot' && (
             <div className="mt20 field">
-              <label>Your name {name ? '' : '(optional)'}</label>
+              <label>Password</label>
               <input
                 className="input"
-                placeholder="Rahul Sharma"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                type="password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submit()
+                }}
               />
-              <span className="tiny muted">Used on your receipts and wallet statements.</span>
             </div>
+          )}
 
-            <div className="mt20">
-              <Button lg onClick={send} disabled={!valid || busy}>
-                {busy ? (
-                  <>
-                    <Loader2 size={16} className="spin" /> Sending code
-                  </>
-                ) : (
-                  'Send OTP'
-                )}
-              </Button>
-            </div>
+          {err && (
+            <span className="small" style={{ color: 'var(--danger)', display: 'block', marginTop: 12 }}>
+              {err}
+            </span>
+          )}
 
-            <div className="row" style={{ justifyContent: 'center', marginTop: 18, gap: 6 }}>
-              <Globe2 size={13} color="var(--muted)" />
-              <span className="small muted">Works across India · All operators</span>
-            </div>
-
+          {tempPassword && (
             <div className="card tint mt20" style={{ boxShadow: 'none' }}>
-              <div className="h3">One account, everything saved</div>
-              <p className="small muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
-                Your number, wallet balance and recharge history live in your account — sign in on any phone to get
-                them back.
+              <div className="h3">Temporary password</div>
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: 'var(--surface)',
+                  border: '1.5px dashed var(--brand)',
+                  fontSize: 20,
+                  fontWeight: 800,
+                  letterSpacing: 1.5,
+                  textAlign: 'center',
+                }}
+              >
+                {tempPassword}
+              </div>
+              <p className="small muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
+                This replaces your old password. Use it to log in — you can reset it again anytime.
               </p>
+              <div className="mt14">
+                <Button
+                  onClick={() => {
+                    setPassword('')
+                    setTempPassword('')
+                    switchMode('login')
+                  }}
+                >
+                  Log in with it
+                </Button>
+              </div>
             </div>
+          )}
+
+          <div className="mt20">
+            <Button lg onClick={submit} disabled={busy || !validPhone}>
+              {busy ? (
+                <>
+                  <Loader2 size={16} className="spin" /> {mode === 'forgot' ? 'Resetting' : 'Please wait'}
+                </>
+              ) : mode === 'signup' ? (
+                'Create account'
+              ) : mode === 'forgot' ? (
+                'Generate temporary password'
+              ) : (
+                'Log in'
+              )}
+            </Button>
           </div>
-        ) : (
-          <div className="anim">
-            <div className="h1" style={{ fontSize: 26 }}>
-              Verify your number
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-              Sent to {sentTo || `+91 ${phone}`}
-            </p>
-            {name.trim() && (
-              <p className="tiny muted" style={{ marginTop: 4 }}>
-                Signing in as {name.trim()}
-              </p>
-            )}
 
-            <div className="mt20">
-              <OtpBoxes value={otp} onChange={setOtp} onComplete={() => undefined} />
-            </div>
-            {err && (
-              <span className="small" style={{ color: 'var(--danger)', display: 'block', marginTop: 8 }}>
-                {err}
-              </span>
-            )}
-
-            <div className="mt20">
-              <Button lg onClick={verify} disabled={otp.length !== 6 || busy}>
-                {busy ? (
-                  <>
-                    <Loader2 size={16} className="spin" /> Verifying
-                  </>
-                ) : (
-                  'Verify & continue'
-                )}
-              </Button>
-            </div>
-
-            <div className="center mt14">
-              <button className="link-btn" onClick={() => { setStep('phone'); setErr('') }}>
-                Change number
+          <div className="center mt14">
+            {mode === 'login' ? (
+              <button className="link-btn" onClick={() => switchMode('forgot')}>
+                Forgot password?
               </button>
-              <span className="small muted" style={{ margin: '0 8px' }}>
-                ·
-              </span>
-              <button className="link-btn" onClick={send} disabled={resendIn > 0 || busy}>
-                {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+            ) : (
+              <button className="link-btn" onClick={() => switchMode('login')}>
+                Back to log in
               </button>
-            </div>
+            )}
           </div>
-        )}
+
+          <div className="row" style={{ justifyContent: 'center', marginTop: 18, gap: 6 }}>
+            <Globe2 size={13} color="var(--muted)" />
+            <span className="small muted">Works across India · All operators</span>
+          </div>
+        </div>
       </div>
-    </div>
-  )
-}
-
-function OtpBoxes({
-  value,
-  onChange,
-  onComplete,
-}: {
-  value: string
-  onChange: (v: string) => void
-  onComplete: () => void
-}) {
-  const digits = 6
-  const refs = useRef<Array<HTMLInputElement | null>>([])
-
-  const fill = (next: string) => {
-    onChange(next)
-    const index = Math.min(next.length, digits - 1)
-    refs.current[index]?.focus()
-    if (next.length === digits) onComplete()
-  }
-
-  return (
-    <div className="row" style={{ gap: 8 }}>
-      {Array.from({ length: digits }).map((_, n) => (
-        <input
-          key={n}
-          ref={(el) => {
-            refs.current[n] = el
-          }}
-          inputMode="numeric"
-          autoComplete={n === 0 ? 'one-time-code' : 'off'}
-          maxLength={1}
-          autoFocus={n === 0}
-          value={value[n] ?? ''}
-          onChange={(e) => {
-            const typed = e.target.value.replace(/\D/g, '').slice(-1)
-            const next = (value.slice(0, n) + typed + value.slice(n + 1)).slice(0, digits)
-            onChange(next)
-            if (typed && n < digits - 1) refs.current[n + 1]?.focus()
-            if (next.length === digits) onComplete()
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Backspace' && !value[n] && n > 0) refs.current[n - 1]?.focus()
-            if (e.key === 'ArrowLeft' && n > 0) refs.current[n - 1]?.focus()
-            if (e.key === 'ArrowRight' && n < digits - 1) refs.current[n + 1]?.focus()
-          }}
-          onPaste={(e) => {
-            e.preventDefault()
-            const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, digits)
-            if (pasted) fill(pasted)
-          }}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            width: '100%',
-            height: 56,
-            borderRadius: 14,
-            border: `1.5px solid ${value[n] ? 'var(--brand)' : 'var(--line)'}`,
-            background: value[n] ? 'var(--brand-soft)' : 'var(--surface)',
-            color: 'var(--text)',
-            textAlign: 'center',
-            fontSize: 20,
-            fontWeight: 800,
-            fontFamily: 'inherit',
-            padding: 0,
-            outline: 'none',
-            caretColor: 'var(--brand)',
-          }}
-        />
-      ))}
     </div>
   )
 }
